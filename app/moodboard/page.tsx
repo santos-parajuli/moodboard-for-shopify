@@ -4,7 +4,11 @@ import Header from "@/components/header/header";
 import SubHeader from "@/components/subheader/subheader";
 import { useRef, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { CanvasRefActions, mapShopifyProductToPillowItem } from "@/lib/types";
+import {
+  CanvasRefActions,
+  mapShopifyProductToPillowItem,
+  PillowItem,
+} from "@/lib/types";
 import { fetchAllShopifyProducts } from "@/lib/shopify/client";
 import useMoodboardStore from "@/lib/store/moodboardstore";
 
@@ -13,11 +17,14 @@ function HomeContent() {
   const searchParams = useSearchParams();
   const productId = searchParams.get("product_id");
 
-  const addSelectedItem = useMoodboardStore((state) => state.addSelectedItem);
+  // Prevents React 18 Strict Mode from running the effect twice and adding duplicate items
+  const hasProcessed = useRef(false);
+
   const setallPillowData = useMoodboardStore((state) => state.setallPillowData);
 
   useEffect(() => {
-    if (!productId) return;
+    if (!productId || hasProcessed.current) return;
+    hasProcessed.current = true; // Mark as processed
 
     // Normalize productId to ensure full GID format
     const formattedGid = productId.startsWith("gid://shopify/Product/")
@@ -26,25 +33,49 @@ function HomeContent() {
 
     console.log("Formatted Product GID from URL:", formattedGid);
 
-    const selectAndFavoriteProduct = (gid: string) => {
+    const processProduct = (product: PillowItem) => {
       const state = useMoodboardStore.getState();
 
-      // 1. Add to selectedItemIds
-      if (!state.selectedItemIds.includes(gid)) {
-        state.addSelectedItem(gid);
+      // 1. Add to favoritePillows in Zustand store (for Gallery side panel)
+      if (!state.favoritePillows.includes(product.id)) {
+        state.setFavoritePillows([...state.favoritePillows, product.id]);
       }
 
       // 2. Add to active moodboard selectedGalleryItems
       const activeMb = state.moodboards.find(
         (m) => m.id === state.activeMoodboardId,
       );
-      if (activeMb && !activeMb.selectedGalleryItems.includes(gid)) {
-        state.setSelectedGalleryItems([...activeMb.selectedGalleryItems, gid]);
+      if (activeMb && !activeMb.selectedGalleryItems.includes(product.id)) {
+        state.setSelectedGalleryItems([
+          ...activeMb.selectedGalleryItems,
+          product.id,
+        ]);
       }
 
-      // 3. Add to favoritePillows in Zustand store
-      if (!state.favoritePillows.includes(gid)) {
-        state.setFavoritePillows([...state.favoritePillows, gid]);
+      // 3. Calculate Top Center coordinates of the Canvas
+      let dropPosition;
+      const canvasEl = document.getElementById("canvasDiv");
+      if (canvasEl) {
+        const rect = canvasEl.getBoundingClientRect();
+        dropPosition = {
+          x: rect.left + rect.width / 10, // Horizontal center of the canvas
+          y: rect.top + rect.height / 6, // Vertical center of the canvas
+        };
+      }
+
+      // 4. Add directly to Canvas at the calculated position
+      if (canvasRef.current) {
+        canvasRef.current.addImageToCanvas(
+          {
+            image: product.image_url,
+            transparentImageUrl: product.transparent_image_url,
+            title: product.name,
+            url: product.pillow_url,
+            withInsertID: product.with_insert_id,
+            withoutInsertID: product.cover_only_id,
+          },
+          dropPosition,
+        ); // Passing dropPosition overrides the default Top-Right placement
       }
     };
 
@@ -53,14 +84,13 @@ function HomeContent() {
       .allPillowData.find((p) => p.id === formattedGid);
 
     if (existingProduct) {
-      selectAndFavoriteProduct(formattedGid);
+      processProduct(existingProduct);
       return;
     }
 
     // Fetch from Shopify if not found in local store
     const fetchAndSelect = async () => {
       try {
-        // Query Shopify using numeric ID
         const numericId = formattedGid.replace(/[^0-9]/g, "");
         const query = `id:${numericId}`;
 
@@ -68,8 +98,6 @@ function HomeContent() {
 
         if (products && products.length > 0) {
           const mappedProduct = mapShopifyProductToPillowItem(products[0]);
-
-          // Ensure mapped product uses formatted GID
           mappedProduct.id = formattedGid;
 
           // Merge fetched product into global data store
@@ -79,7 +107,7 @@ function HomeContent() {
           mergedMap.set(mappedProduct.id, mappedProduct);
 
           setallPillowData(Array.from(mergedMap.values()));
-          selectAndFavoriteProduct(mappedProduct.id);
+          processProduct(mappedProduct);
         } else {
           console.warn(`Product with ID ${formattedGid} not found in Shopify.`);
         }
@@ -89,7 +117,7 @@ function HomeContent() {
     };
 
     fetchAndSelect();
-  }, [productId, addSelectedItem, setallPillowData]);
+  }, [productId, setallPillowData]);
 
   return (
     <div className="flex h-screen w-screen flex-col">
