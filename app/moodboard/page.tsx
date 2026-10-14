@@ -1,4 +1,3 @@
-
 "use client";
 
 import MainContent from "@/components/canvas/maincontent";
@@ -34,10 +33,7 @@ function HomeContent() {
         .filter(Boolean)
         .map((id) => {
           const numericId = id.replace(/[^0-9]/g, "");
-
-          return numericId
-            ? `gid://shopify/Product/${numericId}`
-            : "";
+          return numericId ? `gid://shopify/Product/${numericId}` : "";
         })
         .filter(Boolean),
     ),
@@ -46,9 +42,7 @@ function HomeContent() {
   // Avoid processing the same URL twice in React Strict Mode.
   const hasProcessed = useRef(false);
 
-  const setallPillowData = useMoodboardStore(
-    (state) => state.setallPillowData,
-  );
+  const setallPillowData = useMoodboardStore((state) => state.setallPillowData);
 
   useEffect(() => {
     if (productIds.length === 0 || hasProcessed.current) {
@@ -60,14 +54,10 @@ function HomeContent() {
     const fetchAndSelectProducts = async () => {
       try {
         // Start with products already loaded in the store.
-        const existingProducts =
-          useMoodboardStore.getState().allPillowData;
+        const existingProducts = useMoodboardStore.getState().allPillowData;
 
         const productMap = new Map<string, PillowItem>(
-          existingProducts.map((product) => [
-            product.id,
-            product,
-          ]),
+          existingProducts.map((product) => [product.id, product]),
         );
 
         // Fetch any requested products that are not loaded yet.
@@ -79,13 +69,12 @@ function HomeContent() {
 
             try {
               const numericId = gid.replace(/[^0-9]/g, "");
-              const products = await fetchAllShopifyProducts(
-                `id:${numericId}`,
-              );
+              const products = await fetchAllShopifyProducts(`id:${numericId}`);
 
               if (products && products.length > 0) {
-                const mappedProduct =
-                  mapShopifyProductToPillowItem(products[0]);
+                const mappedProduct = mapShopifyProductToPillowItem(
+                  products[0],
+                );
 
                 // Keep the ID consistent with the requested Shopify GID.
                 mappedProduct.id = gid;
@@ -97,10 +86,7 @@ function HomeContent() {
                 );
               }
             } catch (error) {
-              console.error(
-                `Failed to fetch product ${gid}:`,
-                error,
-              );
+              console.error(`Failed to fetch product ${gid}:`, error);
             }
           }),
         );
@@ -112,32 +98,23 @@ function HomeContent() {
         // Preserve the order of IDs from the URL.
         const resolvedProducts = productIds
           .map((gid) => productMap.get(gid))
-          .filter(
-            (product): product is PillowItem =>
-              product !== undefined,
-          );
+          .filter((product): product is PillowItem => product !== undefined);
 
         // Add products to favorites and the active moodboard.
         for (const product of resolvedProducts) {
           const state = useMoodboardStore.getState();
 
           if (!state.favoritePillows.includes(product.id)) {
-            state.setFavoritePillows([
-              ...state.favoritePillows,
-              product.id,
-            ]);
+            state.setFavoritePillows([...state.favoritePillows, product.id]);
           }
 
           const activeMoodboard = state.moodboards.find(
-            (moodboard) =>
-              moodboard.id === state.activeMoodboardId,
+            (moodboard) => moodboard.id === state.activeMoodboardId,
           );
 
           if (
             activeMoodboard &&
-            !activeMoodboard.selectedGalleryItems.includes(
-              product.id,
-            )
+            !activeMoodboard.selectedGalleryItems.includes(product.id)
           ) {
             state.setSelectedGalleryItems([
               ...activeMoodboard.selectedGalleryItems,
@@ -148,41 +125,51 @@ function HomeContent() {
 
         // Add each product to the canvas, with staggered positions.
         resolvedProducts.forEach((product, index) => {
-          const canvasElement =
-            document.getElementById("canvasDiv");
+          // Small delay between drops prevents the canvas from batching 
+          // state updates, which causes items to group/merge together.
+          setTimeout(() => {
+            const canvasElement = document.getElementById("canvasDiv");
 
-          let dropPosition:
-            | { x: number; y: number }
-            | undefined;
+            let dropPosition: { x: number; y: number } | undefined;
 
-          if (canvasElement) {
-            const rect =
-              canvasElement.getBoundingClientRect();
+            if (canvasElement) {
+              const rect = canvasElement.getBoundingClientRect();
 
-            dropPosition = {
-              x: rect.left + rect.width / 10 + index * 25,
-              y: rect.top + rect.height / 6 + index * 25,
-            };
-          }
+              // Use the product's width/height if available, fallback to 250x250
+              const itemWidth = (product as any).width || 250;
+              const itemHeight = (product as any).height || 250;
+              const gap = 40; // Spacing between items so they don't overlap
 
-          canvasRef.current?.addImageToCanvas(
-            {
-              image: product.image_url,
-              transparentImageUrl:
-                product.transparent_image_url,
-              title: product.name,
-              url: product.pillow_url,
-              withInsertID: product.with_insert_id,
-              withoutInsertID: product.cover_only_id,
-            },
-            dropPosition,
-          );
+              // Arrange in a grid: 3 columns wide
+              const col = index % 3;
+              const row = Math.floor(index / 3);
+
+              // Calculate exact non-overlapping coordinates
+              dropPosition = {
+                // Using rect.left/top because addImageToCanvas might expect viewport coordinates.
+                // If your canvas expects internal canvas coordinates instead, change these to just:
+                // x: 50 + col * (itemWidth + gap)
+                // y: 50 + row * (itemHeight + gap)
+                x: rect.left + 50 + col * (itemWidth + gap),
+                y: rect.top + 50 + row * (itemHeight + gap),
+              };
+            }
+
+            canvasRef.current?.addImageToCanvas(
+              {
+                image: product.image_url,
+                transparentImageUrl: product.transparent_image_url,
+                title: product.name,
+                url: product.pillow_url,
+                withInsertID: product.with_insert_id,
+                withoutInsertID: product.cover_only_id,
+              },
+              dropPosition,
+            );
+          }, index * 150); // 150ms stagger between each item being added
         });
       } catch (error) {
-        console.error(
-          "Failed to process moodboard products:",
-          error,
-        );
+        console.error("Failed to process moodboard products:", error);
       }
     };
 
