@@ -125,35 +125,44 @@ function HomeContent() {
 
         // Add each product to the canvas, with staggered positions.
         resolvedProducts.forEach((product, index) => {
-          // Small delay between drops prevents the canvas from batching 
+          // Small delay between drops prevents the canvas from batching
           // state updates, which causes items to group/merge together.
           setTimeout(() => {
             const canvasElement = document.getElementById("canvasDiv");
+            if (!canvasElement) return;
 
-            let dropPosition: { x: number; y: number } | undefined;
+            const rect = canvasElement.getBoundingClientRect();
 
-            if (canvasElement) {
-              const rect = canvasElement.getBoundingClientRect();
+            // 1. Extract dimensions using the SAME logic as the Canvas component
+            const sizeMatch = (product.name || "").match(/(\d+)\s*x\s*(\d+)/i);
 
-              // Use the product's width/height if available, fallback to 250x250
-              const itemWidth = (product as any).width || 250;
-              const itemHeight = (product as any).height || 250;
-              const gap = 40; // Spacing between items so they don't overlap
+            // 2. Match the default fallback in Canvas.tsx (DEFAULT_INITIAL_CANVAS_IMAGE_SIZE = 100)
+            let itemWidth = 100;
+            let itemHeight = 100;
 
-              // Arrange in a grid: 3 columns wide
-              const col = index % 3;
-              const row = Math.floor(index / 3);
-
-              // Calculate exact non-overlapping coordinates
-              dropPosition = {
-                // Using rect.left/top because addImageToCanvas might expect viewport coordinates.
-                // If your canvas expects internal canvas coordinates instead, change these to just:
-                // x: 50 + col * (itemWidth + gap)
-                // y: 50 + row * (itemHeight + gap)
-                x: rect.left + 50 + col * (itemWidth + gap),
-                y: rect.top + 50 + row * (itemHeight + gap),
-              };
+            if (sizeMatch) {
+              // 3. Multiply inches by 10 to get pixels (PIXELS_PER_UNIT = 10)
+              itemWidth = parseInt(sizeMatch[1], 10) * 10;
+              itemHeight = parseInt(sizeMatch[2], 10) * 10;
             }
+
+            // 4. Define the spacing gap between items (40px)
+            const gap = 40;
+
+            // 5. Arrange in a grid: 3 columns wide
+            const col = index % 3;
+            const row = Math.floor(index / 3);
+
+            // 6. Calculate the desired top-left position relative to the canvas
+            const targetX = 50 + col * (itemWidth + gap);
+            const targetY = 50 + row * (itemHeight + gap);
+
+            // 7. The Canvas component centers the image on the dropPosition.
+            // So we offset by half the width/height + canvas viewport position.
+            const dropPosition = {
+              x: rect.left + targetX + itemWidth / 2,
+              y: rect.top + targetY + itemHeight / 2,
+            };
 
             canvasRef.current?.addImageToCanvas(
               {
