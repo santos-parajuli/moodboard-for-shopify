@@ -26,7 +26,7 @@ export function normalizeProductId(id: string | number): string {
  * fall back to the tonicliving.ca production domain.
  */
 const SHOPIFY_SHOP_DOMAIN =
-  process.env.NEXT_PUBLIC_SHOPIFY_SHOP_DOMAIN || "tonicliving.ca"
+  process.env.NEXT_PUBLIC_SHOPIFY_SHOP_DOMAIN || "tli-cad-dev2026.myshopify.com"
 
 // Full storefront origin used for the actual fetch — must be HTTPS.
 const SHOPIFY_STOREFRONT_ORIGIN = `https://www.${SHOPIFY_SHOP_DOMAIN}`
