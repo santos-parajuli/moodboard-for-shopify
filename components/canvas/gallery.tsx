@@ -15,9 +15,11 @@ import {
   shopifyFetch,
   SHOPIFY_RECOMMENDATIONS_QUERY,
 } from "@/lib/shopify/client"
-// Gallery.tsx
 import { addToWishlistSuite } from "@/lib/utils/wishlist"
 
+// Maps properties to standard canvas drag payloads seamlessly.
+// Includes productId / productHandle / variantId so Canvas.tsx
+// can fire addToWishlistSuite when the item lands on the canvas.
 const transformItemForCanvas = (item: PillowItem) => ({
   image: item.image_url,
   transparentImageUrl: item.transparent_image_url,
@@ -25,16 +27,18 @@ const transformItemForCanvas = (item: PillowItem) => ({
   url: item.pillow_url,
   withInsertID: item.with_insert_id,
   withoutInsertID: item.cover_only_id,
-  // 👇 NEW — pass product identity through
   productId: item.id,
-  productHandle: item.handle || item.pillow_url?.split("/").pop() || "",
+  productHandle: item.pillow_url?.split("/").pop() || "",
+  variantId: item.with_insert_id || item.cover_only_id || "",
 })
 
-// Helper that fires wishlist for any gallery item
+// Helper that fires wishlist for any gallery item.
+// Safe to call multiple times — the Wishlist Suite /guest/toggle
+// endpoint is idempotent for "ADD" intents.
 const handleItemWishlistAdd = (item: PillowItem) => {
   void addToWishlistSuite({
     productId: item.id,
-    productHandle: item.handle || "",
+    productHandle: item.pillow_url?.split("/").pop() || "",
     variantId: item.with_insert_id || item.cover_only_id || "",
   })
 }
@@ -159,16 +163,6 @@ export default function Gallery({ canvasRef }: GalleryProps) {
     }
   }
 
-  // Maps properties to standard canvas drag payloads seamlessly
-  const transformItemForCanvas = (item: PillowItem) => ({
-    image: item.image_url,
-    transparentImageUrl: item.transparent_image_url,
-    title: item.name,
-    url: item.pillow_url,
-    withInsertID: item.with_insert_id,
-    withoutInsertID: item.cover_only_id,
-  })
-
   return (
     <ScrollArea className="w-full min-w-75 border-r bg-white p-5">
       <div className="space-y-6">
@@ -188,16 +182,18 @@ export default function Gallery({ canvasRef }: GalleryProps) {
                     key={item.id}
                     onClick={() => {
                       setSelectedMainProductId(item.id)
-                      handleItemWishlistAdd(item)        
+                      handleItemWishlistAdd(item)
                     }}
                     onDoubleClick={() => {
-                      handleItemWishlistAdd(item)        
+                      handleItemWishlistAdd(item)
                       canvasRef.current?.addImageToCanvas(canvasPayload)
                     }}
                     draggable
                     onDragStart={(e) => {
-                      handleItemWishlistAdd(item)       
-                      useMoodboardStore.getState().handleDragStart(e, canvasPayload)
+                      handleItemWishlistAdd(item)
+                      useMoodboardStore
+                        .getState()
+                        .handleDragStart(e, canvasPayload)
                     }}
                     className={`group relative flex cursor-pointer items-center rounded-lg border p-2 transition-all ${
                       isSelected
@@ -256,16 +252,18 @@ export default function Gallery({ canvasRef }: GalleryProps) {
                 const canvasPayload = transformItemForCanvas(item)
                 return (
                   <div
-                    onDoubleClick={() =>
+                    onDoubleClick={() => {
+                      handleItemWishlistAdd(item)
                       canvasRef.current?.addImageToCanvas(canvasPayload)
-                    }
+                    }}
                     key={item.id || index}
                     draggable
-                    onDragStart={(e) =>
+                    onDragStart={(e) => {
+                      handleItemWishlistAdd(item)
                       useMoodboardStore
                         .getState()
                         .handleDragStart(e, canvasPayload)
-                    }
+                    }}
                     className="flex cursor-grab items-center rounded-lg border border-transparent p-2 transition-colors hover:border-gray-200 hover:bg-gray-50"
                   >
                     <img
@@ -294,16 +292,18 @@ export default function Gallery({ canvasRef }: GalleryProps) {
                 const canvasPayload = transformItemForCanvas(item)
                 return (
                   <div
-                    onDoubleClick={() =>
+                    onDoubleClick={() => {
+                      handleItemWishlistAdd(item)
                       canvasRef.current?.addImageToCanvas(canvasPayload)
-                    }
+                    }}
                     key={item.id || index}
                     draggable
-                    onDragStart={(e) =>
+                    onDragStart={(e) => {
+                      handleItemWishlistAdd(item)
                       useMoodboardStore
                         .getState()
                         .handleDragStart(e, canvasPayload)
-                    }
+                    }}
                     className="flex cursor-grab items-center rounded-lg border border-transparent p-2 transition-colors hover:border-gray-200 hover:bg-gray-50"
                   >
                     <img
