@@ -35,6 +35,9 @@ export interface CanvasImageItem {
   naturalWidth?: number
   naturalHeight?: number
   groupId?: string
+  productId?: string | number
+  productHandle?: string
+  variantId?: string | number
   [key: string]: any
 }
 
@@ -182,6 +185,9 @@ export interface AddImagePayload {
   customWidth?: number
   customHeight?: number
   uploadedFromSubheader?: boolean
+  productId?: string | number
+  productHandle?: string
+  variantId?: string | number
 }
 
 export interface CanvasRefActions {
