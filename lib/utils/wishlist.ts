@@ -20,8 +20,10 @@ export async function addToWishlistSuite({
   variantId = "",
   productHandle = "",
 }: AddToWishlistParams) {
+  // Shopify injects window.Shopify on storefront pages; cast to any
+  // since the global isn't typed in this Next.js project.
   const shopDomain =
-    (typeof window !== "undefined" && window.Shopify?.shop) ||
+    (typeof window !== "undefined" && (window as any).Shopify?.shop) ||
     (typeof window !== "undefined" && location.hostname) ||
     ""
 
