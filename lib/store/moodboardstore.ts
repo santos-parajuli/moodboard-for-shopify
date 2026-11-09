@@ -699,6 +699,8 @@ const useMoodboardStore = create<MoodboardState>()(
         });
       },
 
+      // ✅ FIXED: replaced `payload` with `item` (the actual param name).
+      // Also added semicolons to the three new lines to match the file's style.
       handleDragStart: (e, item) => {
         e.dataTransfer.setData("image/src", item.image);
         if (
@@ -718,9 +720,11 @@ const useMoodboardStore = create<MoodboardState>()(
         e.dataTransfer.setData("withoutInsertID", item.withoutInsertID);
         e.dataTransfer.setData("pillowURL", item.url);
         e.dataTransfer.setData("source/type", "gallery");
-        e.dataTransfer.setData("productId", String(payload.productId ?? ""))
-        e.dataTransfer.setData("productHandle", payload.productHandle || "")
-        e.dataTransfer.setData("variantId", String(payload.variantId ?? ""))
+        // 👇 NEW — push product identity through the drag so Canvas.tsx
+        // can read it in handleImageDrop and fire addToWishlistSuite.
+        e.dataTransfer.setData("productId", String(item.productId ?? ""));
+        e.dataTransfer.setData("productHandle", item.productHandle || "");
+        e.dataTransfer.setData("variantId", String(item.variantId ?? ""));
       },
 
       resetMoodboard: () =>
@@ -755,7 +759,7 @@ const useMoodboardStore = create<MoodboardState>()(
             filterColours: [],
             filterMaterials: [],
           };
-        }), // Properly closes set((state: MoodboardState) => { ... })
+        }),
     }),
     {
       name: "MoodboardStore",
