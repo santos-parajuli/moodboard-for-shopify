@@ -15,6 +15,29 @@ import {
   shopifyFetch,
   SHOPIFY_RECOMMENDATIONS_QUERY,
 } from "@/lib/shopify/client"
+// Gallery.tsx
+import { addToWishlistSuite } from "@/lib/utils/wishlist"
+
+const transformItemForCanvas = (item: PillowItem) => ({
+  image: item.image_url,
+  transparentImageUrl: item.transparent_image_url,
+  title: item.name,
+  url: item.pillow_url,
+  withInsertID: item.with_insert_id,
+  withoutInsertID: item.cover_only_id,
+  // 👇 NEW — pass product identity through
+  productId: item.id,
+  productHandle: item.handle || item.pillow_url?.split("/").pop() || "",
+})
+
+// Helper that fires wishlist for any gallery item
+const handleItemWishlistAdd = (item: PillowItem) => {
+  void addToWishlistSuite({
+    productId: item.id,
+    productHandle: item.handle || "",
+    variantId: item.with_insert_id || item.cover_only_id || "",
+  })
+}
 
 export default function Gallery({ canvasRef }: GalleryProps) {
   // Use favoritePillows and allPillowData from your store
@@ -163,16 +186,19 @@ export default function Gallery({ canvasRef }: GalleryProps) {
                 return (
                   <div
                     key={item.id}
-                    onClick={() => setSelectedMainProductId(item.id)}
-                    onDoubleClick={() =>
+                    onClick={() => {
+                      setSelectedMainProductId(item.id)
+                      handleItemWishlistAdd(item)        
+                    }}
+                    onDoubleClick={() => {
+                      handleItemWishlistAdd(item)        
                       canvasRef.current?.addImageToCanvas(canvasPayload)
-                    }
+                    }}
                     draggable
-                    onDragStart={(e) =>
-                      useMoodboardStore
-                        .getState()
-                        .handleDragStart(e, canvasPayload)
-                    }
+                    onDragStart={(e) => {
+                      handleItemWishlistAdd(item)       
+                      useMoodboardStore.getState().handleDragStart(e, canvasPayload)
+                    }}
                     className={`group relative flex cursor-pointer items-center rounded-lg border p-2 transition-all ${
                       isSelected
                         ? "border-black/30 bg-slate-100/80 shadow-xs ring-1 ring-black/20"
