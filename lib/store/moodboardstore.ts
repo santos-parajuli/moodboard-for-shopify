@@ -718,6 +718,9 @@ const useMoodboardStore = create<MoodboardState>()(
         e.dataTransfer.setData("withoutInsertID", item.withoutInsertID);
         e.dataTransfer.setData("pillowURL", item.url);
         e.dataTransfer.setData("source/type", "gallery");
+        e.dataTransfer.setData("productId", String(payload.productId ?? ""))
+        e.dataTransfer.setData("productHandle", payload.productHandle || "")
+        e.dataTransfer.setData("variantId", String(payload.variantId ?? ""))
       },
 
       resetMoodboard: () =>
