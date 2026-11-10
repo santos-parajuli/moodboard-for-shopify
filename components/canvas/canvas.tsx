@@ -697,94 +697,104 @@ const newImage: CanvasImageItem = {
     )
     setMoodboardState({ canvasImages: [imageToMove, ...filteredImages] })
   }
+  // Publish user-initiated canvas membership changes only after the
+  // initial Shopify wishlist snapshot has been reconciled in page.tsx.
   useEffect(() => {
-  let initialized = false;
-  let lastSignature = "";
+    let initialized = false;
+    let lastSignature: string | null = null;
 
-  const normalizeProductId = (value: unknown): string => {
-    const match = String(value ?? "").match(/(\d+)$/);
-    return match ? match[1] : "";
-  };
+    const normalizeProductId = (value: unknown): string => {
+      const match = String(value ?? "").match(/(\d+)$/);
+      return match ? match[1] : "";
+    };
 
-  const publishCanvas = () => {
-    if (!initialized || window.parent === window) return;
+    const getCanvasSnapshot = () => {
+      const state = useMoodboardStore.getState();
+      const board = state.moodboards.find(
+        (item) => item.id === state.activeMoodboardId
+      );
+      if (!board) return null;
 
-    const state = useMoodboardStore.getState();
+      const productIds = Array.from(
+        new Set(
+          board.canvasImages
+            .map((image) => normalizeProductId(image.productId))
+            .filter(Boolean)
+        )
+      ).sort();
 
-    const activeBoard = state.moodboards.find(
-      (board) => board.id === state.activeMoodboardId
-    );
+      return {
+        productIds,
+        signature: `${board.id}:${productIds.join(",")}`,
+      };
+    };
 
-    if (!activeBoard) return;
+    const publishCanvas = () => {
+      if (!initialized || window.parent === window) return;
+      if (
+        (window as Window & { __moodboardInitialized?: boolean })
+          .__moodboardInitialized !== true
+      ) return;
 
-    const productIds = Array.from(
-      new Set(
-        activeBoard.canvasImages
-          .map((image) => normalizeProductId(image.productId))
-          .filter(Boolean)
-      )
-    ).sort();
+      const snapshot = getCanvasSnapshot();
+      if (!snapshot || snapshot.signature === lastSignature) return;
 
-    const signature = `${activeBoard.id}:${productIds.join(",")}`;
+      const params = new URLSearchParams(window.location.search);
+      const parentOrigin = params.get("parent_origin");
+      const wishlistId = params.get("wishlist_id");
+      if (!parentOrigin || !wishlistId) return;
 
-    if (signature === lastSignature) return;
-
-    const parentOrigin = new URLSearchParams(
-      window.location.search
-    ).get("parent_origin");
-
-    if (!parentOrigin) return;
-
-    try {
-      const targetOrigin = new URL(parentOrigin).origin;
-
+      let targetOrigin: string;
+      try {
+        targetOrigin = new URL(parentOrigin).origin;
+      } catch {
+        return;
+      }
       if (targetOrigin !== parentOrigin) return;
 
       window.parent.postMessage(
         {
           type: "MOODBOARD_CANVAS_CHANGED",
+          wishlistId,
           initialized: true,
-          productIds,
+          productIds: snapshot.productIds,
         },
         targetOrigin
       );
 
-      lastSignature = signature;
-    } catch (error) {
-      console.error("[Moodboard Sync] Invalid parent origin:", error);
+      lastSignature = snapshot.signature;
+      console.log(
+        "[Moodboard Sync] Canvas membership changed:",
+        snapshot.productIds
+      );
+    };
+
+    const handleInitialized = () => {
+      initialized = true;
+      // Shopify supplied this initial membership. Seed the signature
+      // instead of echoing the initial state back to WishlistSuite.
+      lastSignature = getCanvasSnapshot()?.signature ?? null;
+      console.log(
+        "[Moodboard Sync] Initial wishlist loaded; listening for canvas edits."
+      );
+    };
+
+    window.addEventListener("moodboard-initialized", handleInitialized);
+
+    if (
+      (window as Window & { __moodboardInitialized?: boolean })
+        .__moodboardInitialized === true
+    ) {
+      handleInitialized();
     }
-  };
 
-  const handleInitialized = () => {
-    initialized = true;
-    publishCanvas();
-  };
+    const unsubscribe = useMoodboardStore.subscribe(publishCanvas);
 
-  window.addEventListener(
-    "moodboard-initialized",
-    handleInitialized
-  );
-
-  // Handle initialization that completed before this effect subscribed.
-  if (
-    (window as Window & { __moodboardInitialized?: boolean })
-      .__moodboardInitialized === true
-  ) {
-    handleInitialized();
-  }
-
-  const unsubscribe = useMoodboardStore.subscribe(() => {
-    publishCanvas();
-  });
-
-  return () => {
-    window.removeEventListener(
-      "moodboard-initialized",
-      handleInitialized
-    );
-    unsubscribe();
-  };
-}, []);
+    return () => {
+      window.removeEventListener("moodboard-initialized", handleInitialized);
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     if (selectedItemIds.length > 0 && canvasRef.current) {
