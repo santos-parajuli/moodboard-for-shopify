@@ -9,9 +9,9 @@ export interface RequestBody {
   padding?: number
 }
 
-// Unified Canvas Items
 export interface CanvasImageItem {
   id: string | number
+  productId?: string
   src: string
   originalSrc: string
   alt?: string
