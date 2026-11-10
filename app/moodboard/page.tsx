@@ -12,8 +12,6 @@ import {
 } from "@/lib/types";
 import { fetchAllShopifyProducts } from "@/lib/shopify/client";
 import useMoodboardStore from "@/lib/store/moodboardstore";
-import { addToWishlistSuite } from "@/lib/utils/wishlist"
-
 
 function HomeContent() {
   const canvasRef = useRef<CanvasRefActions>(null);
@@ -124,13 +122,7 @@ function HomeContent() {
             ]);
           }
         }
-        for (const product of resolvedProducts) {
-          void addToWishlistSuite({
-            productId: product.id,
-            productHandle: (product as any).handle || "",
-            variantId: product.with_insert_id || product.cover_only_id || "",
-          })
-        }
+
         // Add each product to the canvas, with staggered positions.
         resolvedProducts.forEach((product, index) => {
           // Small delay between drops prevents the canvas from batching
@@ -185,7 +177,6 @@ function HomeContent() {
             );
           }, index * 150); // 150ms stagger between each item being added
         });
-
       } catch (error) {
         console.error("Failed to process moodboard products:", error);
       }

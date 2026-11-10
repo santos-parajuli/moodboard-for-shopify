@@ -262,9 +262,6 @@ const Canvas = forwardRef<CanvasRefActions, {}>((props, ref) => {
       withoutInsertID: item.withoutInsertID,
       uploadedFromSubheader: !!item.uploadedFromSubheader,
       isProcessing: item.uploadedFromSubheader ? false : true,
-      productId: item.productId,
-      productHandle: item.productHandle,
-      variantId: item.variantId,
     }
 
     addCanvasImage(newImage, true)
@@ -657,9 +654,6 @@ const Canvas = forwardRef<CanvasRefActions, {}>((props, ref) => {
       url:
         e.dataTransfer.getData("pillowUrl") ||
         e.dataTransfer.getData("pillowURL"),
-      productId: e.dataTransfer.getData("productId") || undefined,
-      productHandle: e.dataTransfer.getData("productHandle") || undefined,
-      variantId: e.dataTransfer.getData("variantId") || undefined,
     }
     addImageToCanvas(item, { x: e.clientX, y: e.clientY })
   }
