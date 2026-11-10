@@ -166,6 +166,7 @@ function HomeContent() {
 
             canvasRef.current?.addImageToCanvas(
               {
+                productId: product.id, // Important: preserve Shopify product ID
                 image: product.image_url,
                 transparentImageUrl: product.transparent_image_url,
                 title: product.name,
