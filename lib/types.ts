@@ -173,6 +173,7 @@ export interface DropPosition {
 export interface AddImagePayload {
   image?: string
   src?: string
+  productId?: string
   transparentImageUrl?: string
   title?: string
   alt?: string
