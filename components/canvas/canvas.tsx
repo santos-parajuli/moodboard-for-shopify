@@ -1115,7 +1115,7 @@ const newImage: CanvasImageItem = {
       )}
     </>
   )
-})
+});
 
 Canvas.displayName = "Canvas"
 
