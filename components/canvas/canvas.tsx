@@ -663,7 +663,7 @@ const newImage: CanvasImageItem = {
       x: e.clientX,
       y: e.clientY,
     })
-
+  }
   const addToCart = (id: string | number) => {
     const cartUrl = `https://www.tonicliving.ca/cart/add?id=${id}&quantity=1`
     const newTab = window.open(cartUrl, "_blank", "noopener")
