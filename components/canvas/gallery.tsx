@@ -5,6 +5,11 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import useMoodboardStore from "@/lib/store/moodboardstore"
 import { ScrollArea } from "../ui/scroll-area"
+import {
+  PillowItem,
+  GalleryProps,
+  mapShopifyProductToPillowItem,
+} from "@/lib/types"
 
 import {
   PillowItem,
