@@ -699,8 +699,8 @@ const useMoodboardStore = create<MoodboardState>()(
         });
       },
 
-      handleDragStart: (e, item) => {
-        e.dataTransfer.setData("image/src", item.image);
+     handleDragStart: (e, item) => {
+        e.dataTransfer.setData("image/src", item.image)
         if (
           item.transparentImageUrl ||
           item.transparent_image_url ||
@@ -711,13 +711,15 @@ const useMoodboardStore = create<MoodboardState>()(
             item.transparentImageUrl ||
               item.transparent_image_url ||
               item.transparent_url,
-          );
+          )
         }
-        e.dataTransfer.setData("image/alt", item.title);
-        e.dataTransfer.setData("withInsertID", item.withInsertID);
-        e.dataTransfer.setData("withoutInsertID", item.withoutInsertID);
-        e.dataTransfer.setData("pillowURL", item.url);
-        e.dataTransfer.setData("source/type", "gallery");
+      
+        e.dataTransfer.setData("image/alt", item.title || "")
+        e.dataTransfer.setData("withInsertID", item.withInsertID || "")
+        e.dataTransfer.setData("withoutInsertID", item.withoutInsertID || "")
+        e.dataTransfer.setData("pillowURL", item.url || "")
+        e.dataTransfer.setData("productId", String(item.productId || ""))
+        e.dataTransfer.setData("source/type", "gallery")
       },
 
       resetMoodboard: () =>
