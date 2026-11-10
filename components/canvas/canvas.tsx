@@ -697,6 +697,94 @@ const newImage: CanvasImageItem = {
     )
     setMoodboardState({ canvasImages: [imageToMove, ...filteredImages] })
   }
+  useEffect(() => {
+  let initialized = false;
+  let lastSignature = "";
+
+  const normalizeProductId = (value: unknown): string => {
+    const match = String(value ?? "").match(/(\d+)$/);
+    return match ? match[1] : "";
+  };
+
+  const publishCanvas = () => {
+    if (!initialized || window.parent === window) return;
+
+    const state = useMoodboardStore.getState();
+
+    const activeBoard = state.moodboards.find(
+      (board) => board.id === state.activeMoodboardId
+    );
+
+    if (!activeBoard) return;
+
+    const productIds = Array.from(
+      new Set(
+        activeBoard.canvasImages
+          .map((image) => normalizeProductId(image.productId))
+          .filter(Boolean)
+      )
+    ).sort();
+
+    const signature = `${activeBoard.id}:${productIds.join(",")}`;
+
+    if (signature === lastSignature) return;
+
+    const parentOrigin = new URLSearchParams(
+      window.location.search
+    ).get("parent_origin");
+
+    if (!parentOrigin) return;
+
+    try {
+      const targetOrigin = new URL(parentOrigin).origin;
+
+      if (targetOrigin !== parentOrigin) return;
+
+      window.parent.postMessage(
+        {
+          type: "MOODBOARD_CANVAS_CHANGED",
+          initialized: true,
+          productIds,
+        },
+        targetOrigin
+      );
+
+      lastSignature = signature;
+    } catch (error) {
+      console.error("[Moodboard Sync] Invalid parent origin:", error);
+    }
+  };
+
+  const handleInitialized = () => {
+    initialized = true;
+    publishCanvas();
+  };
+
+  window.addEventListener(
+    "moodboard-initialized",
+    handleInitialized
+  );
+
+  // Handle initialization that completed before this effect subscribed.
+  if (
+    (window as Window & { __moodboardInitialized?: boolean })
+      .__moodboardInitialized === true
+  ) {
+    handleInitialized();
+  }
+
+  const unsubscribe = useMoodboardStore.subscribe(() => {
+    publishCanvas();
+  });
+
+  return () => {
+    window.removeEventListener(
+      "moodboard-initialized",
+      handleInitialized
+    );
+    unsubscribe();
+  };
+}, []);
 
   useEffect(() => {
     if (selectedItemIds.length > 0 && canvasRef.current) {
