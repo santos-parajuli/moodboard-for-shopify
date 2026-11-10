@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
-const SHOPIFY_STOREFRONT_ORIGIN =
-  process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN ||
-  "https://tli-cad-dev2026.myshopify.com";
+const shopDomain = process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN || "tli-cad-dev2026.myshopify.com";
+// Strip any protocol the user might have accidentally included
+const cleanDomain = shopDomain.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+const storefrontOrigin = `https://${cleanDomain}`;
 
 const nextConfig: NextConfig = {
   allowedDevOrigins: [
@@ -13,15 +14,11 @@ const nextConfig: NextConfig = {
     "192.168.1.164",
   ],
 
-  // Proxy Shopify App Proxy paths through this Next.js origin so the
-  // browser makes same-origin requests (no CORS issues). /apps/wlsp/*
-  // is forwarded to the real Shopify storefront where the Wishlist
-  // Suite app proxy actually lives.
   async rewrites() {
     return [
       {
         source: "/apps/wlsp/:path*",
-        destination: `${SHOPIFY_STOREFRONT_ORIGIN}/apps/wlsp/:path*`,
+        destination: `${storefrontOrigin}/apps/wlsp/:path*`,
       },
     ];
   },
