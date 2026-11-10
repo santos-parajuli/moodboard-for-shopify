@@ -7,6 +7,7 @@ import SubHeader from "@/components/subheader/subheader";
 import { useRef, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  CanvasImageItem,
   CanvasRefActions,
   mapShopifyProductToPillowItem,
   PillowItem,
@@ -37,6 +38,29 @@ function normalizeProductId(value: unknown): string {
   return match ? match[1] : "";
 }
 
+// Keep existing image objects unchanged so their
+// position, size, rotation, and other properties survive.
+function reconcileCanvasImages(
+  currentImages: CanvasImageItem[],
+  wishlistProductIds: string[]
+): CanvasImageItem[] {
+  const allowedIds = new Set(
+    wishlistProductIds
+      .map(normalizeProductId)
+      .filter(Boolean)
+  );
+
+  return currentImages.filter((image) => {
+    const productId = normalizeProductId(image.productId);
+
+    // Preserve non-product canvas images.
+    if (!productId) return true;
+
+    // Remove products no longer in Project Planner.
+    return allowedIds.has(productId);
+  });
+}
+
 function HomeContent() {
   const canvasRef = useRef<CanvasRefActions>(null);
   const searchParams = useSearchParams();
@@ -54,7 +78,6 @@ function HomeContent() {
     const moodboardWindow = window as MoodboardWindow;
     moodboardWindow.__moodboardInitialized = false;
 
-    // Only communicate with our Shopify store.
     if (
       parentOrigin !== SHOPIFY_ORIGIN ||
       window.parent === window
@@ -114,7 +137,7 @@ function HomeContent() {
           ])
         );
 
-        // Load any products not already available.
+        // Fetch missing product information from Shopify.
         await Promise.all(
           productIds.map(async (numericId) => {
             const gid =
@@ -147,12 +170,10 @@ function HomeContent() {
         );
 
         const resolvedProducts = productIds.map(
-          (numericId) => {
-            const gid =
-              `gid://shopify/Product/${numericId}`;
-
-            return productMap.get(gid);
-          }
+          (numericId) =>
+            productMap.get(
+              `gid://shopify/Product/${numericId}`
+            )
         );
 
         if (resolvedProducts.some((product) => !product)) {
@@ -161,7 +182,7 @@ function HomeContent() {
           );
         }
 
-        // Wait for canvas actions and DOM.
+        // Wait until Canvas.tsx is mounted.
         let canvasReady = false;
 
         for (let attempt = 0; attempt < 50; attempt++) {
@@ -182,7 +203,7 @@ function HomeContent() {
           throw new Error("Canvas was not ready.");
         }
 
-        // Only add products that are not already on the canvas.
+        // Add missing products without modifying existing ones.
         let addedCount = 0;
 
         for (const product of resolvedProducts) {
@@ -210,9 +231,9 @@ function HomeContent() {
                 normalizeProductId(product.id)
             );
 
-          // Preserve existing images and their positions.
           if (alreadyOnCanvas) continue;
 
+          // Add missing products to favorites.
           if (
             !currentState.favoritePillows.includes(
               product.id
@@ -224,13 +245,24 @@ function HomeContent() {
             ]);
           }
 
+          // Add missing products to gallery selection.
+          const refreshedState =
+            useMoodboardStore.getState();
+
+          const refreshedBoard =
+            refreshedState.moodboards.find(
+              (board) =>
+                board.id === refreshedState.activeMoodboardId
+            );
+
           if (
-            !activeBoard.selectedGalleryItems.includes(
+            refreshedBoard &&
+            !refreshedBoard.selectedGalleryItems.includes(
               product.id
             )
           ) {
-            currentState.setSelectedGalleryItems([
-              ...activeBoard.selectedGalleryItems,
+            refreshedState.setSelectedGalleryItems([
+              ...refreshedBoard.selectedGalleryItems,
               product.id,
             ]);
           }
@@ -295,48 +327,81 @@ function HomeContent() {
 
         if (cancelled) return;
 
-        // Verify the wishlist products are on the canvas.
-        const finalState =
+        // Remove canvas products absent from the wishlist.
+        const latestState =
           useMoodboardStore.getState();
 
-        const finalBoard =
-          finalState.moodboards.find(
+        const latestBoard =
+          latestState.moodboards.find(
             (board) =>
-              board.id === finalState.activeMoodboardId
+              board.id === latestState.activeMoodboardId
           );
 
-        if (!finalBoard) {
+        if (!latestBoard) {
           throw new Error(
-            "Active moodboard disappeared."
+            "Active moodboard not found."
           );
         }
 
-        const canvasIds = new Set(
-          finalBoard.canvasImages
+        const reconciledImages = reconcileCanvasImages(
+          latestBoard.canvasImages,
+          productIds
+        );
+
+        if (
+          reconciledImages.length !==
+          latestBoard.canvasImages.length
+        ) {
+          latestState.setCanvasImages(reconciledImages);
+        }
+
+        // Verify the final canvas matches the wishlist.
+        const verifiedState =
+          useMoodboardStore.getState();
+
+        const verifiedBoard =
+          verifiedState.moodboards.find(
+            (board) =>
+              board.id === verifiedState.activeMoodboardId
+          );
+
+        if (!verifiedBoard) {
+          throw new Error(
+            "Canvas verification failed."
+          );
+        }
+
+        const finalProductIds = new Set(
+          verifiedBoard.canvasImages
             .map((image) =>
               normalizeProductId(image.productId)
             )
             .filter(Boolean)
         );
 
-        const allPresent = productIds.every(
-          (id) => canvasIds.has(id)
-        );
+        const expectedProductIds = new Set(productIds);
 
-        if (!allPresent) {
+        const isSynchronized =
+          finalProductIds.size === expectedProductIds.size &&
+          [...expectedProductIds].every(
+            (id) => finalProductIds.has(id)
+          );
+
+        if (!isSynchronized) {
           throw new Error(
-            "Canvas verification failed."
+            "Canvas does not match the selected Project Planner."
           );
         }
 
-        // Step 3 currently preserves existing items.
-        // Removal of outdated canvas products will be
-        // implemented with the store's removal action next.
         markInitialized();
 
         console.log(
-          "[Moodboard] Added missing wishlist products:",
-          addedCount
+          "[Moodboard] Wishlist reconciliation completed.",
+          {
+            wishlistId,
+            addedCount,
+            productIds,
+          }
         );
       } catch (error) {
         console.error(
@@ -376,7 +441,7 @@ function HomeContent() {
 
     window.addEventListener("message", handleMessage);
 
-    // Announce readiness after registering the listener.
+    // Request the latest wishlist from Shopify.
     window.parent.postMessage(
       {
         type: "MOODBOARD_READY",
@@ -392,6 +457,7 @@ function HomeContent() {
 
     return () => {
       cancelled = true;
+
       window.removeEventListener(
         "message",
         handleMessage
@@ -401,7 +467,7 @@ function HomeContent() {
 
   return (
     <div className="flex h-screen w-screen flex-col">
-      {/* Hide header when opened from Project Planner. */}
+      {/* Hide main header when opened from Project Planner. */}
       {!wishlistId && <Header />}
 
       <SubHeader />
