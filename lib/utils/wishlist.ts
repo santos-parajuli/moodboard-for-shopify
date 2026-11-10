@@ -1,5 +1,5 @@
 const SHOPIFY_SHOP_DOMAIN =
-  process.env.NEXT_PUBLIC_SHOPIFY_SHOP_DOMAIN || "tonicliving.ca";
+  process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN || "tonicliving.ca";
 
 export async function addToWishlist(productId, opts = {}) {
   const guestId =
