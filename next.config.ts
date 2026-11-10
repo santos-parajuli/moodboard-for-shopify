@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const SHOPIFY_STOREFRONT_ORIGIN =
-  process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ORIGIN ||
+  process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN ||
   "https://tli-cad-dev2026.myshopify.com";
 
 const nextConfig: NextConfig = {
