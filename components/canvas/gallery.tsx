@@ -15,6 +15,7 @@ import {
   shopifyFetch,
   SHOPIFY_RECOMMENDATIONS_QUERY,
 } from "@/lib/shopify/client"
+import { addToWishlist } from "@/lib/utils/wishlist"
 
 export default function Gallery({ canvasRef }: GalleryProps) {
   // Use favoritePillows and allPillowData from your store
@@ -31,6 +32,58 @@ export default function Gallery({ canvasRef }: GalleryProps) {
     PillowItem[]
   >([])
   const [isLoadingRecs, setIsLoadingRecs] = useState(false)
+
+  // 🆕 Track which product IDs we've already added in this session,
+  // so we don't spam the API on every interaction.
+  const [addedIds, setAddedIds] = useState<Set<string>>(new Set())
+
+  // 🆕 Generic helper — accepts ANY item that has an id or productId.
+  // Non-product items (uploads, text, files) are silently skipped.
+  const handleAddToWishlist = (item: any) => {
+    const productId = item?.id || item?.productId || item?.product_id
+    if (!productId) {
+      // No product id → not a Shopify product. Skip silently.
+      return
+    }
+
+    // Skip already-fired products in this session
+    const idKey = String(productId)
+    if (addedIds.has(idKey)) return
+    setAddedIds((prev) => new Set(prev).add(idKey))
+
+    // Extract handle from any of these fields (whichever exists)
+    const productHandle =
+      item?.handle ||
+      item?.productHandle ||
+      item?.product_handle ||
+      (item?.pillow_url ? item.pillow_url.split("/").pop() : "") ||
+      (item?.url ? item.url.split("/").pop() : "") ||
+      ""
+
+    // Extract variant id from any of these fields
+    const variantId =
+      item?.variantId ||
+      item?.variant_id ||
+      item?.with_insert_id ||
+      item?.withInsertID ||
+      item?.cover_only_id ||
+      item?.withoutInsertID ||
+      ""
+
+    // Fire-and-forget — don't block the UI
+    void addToWishlist(productId, {
+      productHandle,
+      variantId,
+    }).catch((err) => {
+      console.warn("Wishlist add failed for", productId, err)
+      // Allow retry on failure
+      setAddedIds((prev) => {
+        const next = new Set(prev)
+        next.delete(idKey)
+        return next
+      })
+    })
+  }
 
   // 1. Resolve Main Products from favoritePillows IDs array
   const allMainProducts = useMemo<PillowItem[]>(() => {
@@ -75,7 +128,6 @@ export default function Gallery({ canvasRef }: GalleryProps) {
       setIsLoadingRecs(true)
       const complementaryMap = new Map<string, PillowItem>()
       const relatedMap = new Map<string, PillowItem>()
-      // First include any pre-embedded items on the product
       ;(activeMainProduct.goes_well_with || []).forEach((item) =>
         complementaryMap.set(item.id, item)
       )
@@ -83,7 +135,6 @@ export default function Gallery({ canvasRef }: GalleryProps) {
         relatedMap.set(item.id, item)
       )
       try {
-        // Fetch COMPLEMENTARY & RELATED intents in parallel (50% faster network load)
         const [compRes, relRes] = await Promise.all([
           shopifyFetch(SHOPIFY_RECOMMENDATIONS_QUERY, {
             productId: activeMainProduct.id,
@@ -163,16 +214,23 @@ export default function Gallery({ canvasRef }: GalleryProps) {
                 return (
                   <div
                     key={item.id}
-                    onClick={() => setSelectedMainProductId(item.id)}
-                    onDoubleClick={() =>
+                    onClick={() => {
+                      // 🆕 Single-click ONLY selects — no wishlist call
+                      setSelectedMainProductId(item.id)
+                    }}
+                    onDoubleClick={() => {
+                      // 🆕 Double-click → fire wishlist + add to canvas
+                      handleAddToWishlist(item)
                       canvasRef.current?.addImageToCanvas(canvasPayload)
-                    }
+                    }}
                     draggable
-                    onDragStart={(e) =>
+                    onDragStart={(e) => {
+                      // 🆕 Drag start → fire wishlist
+                      handleAddToWishlist(item)
                       useMoodboardStore
                         .getState()
                         .handleDragStart(e, canvasPayload)
-                    }
+                    }}
                     className={`group relative flex cursor-pointer items-center rounded-lg border p-2 transition-all ${
                       isSelected
                         ? "border-black/30 bg-slate-100/80 shadow-xs ring-1 ring-black/20"
@@ -230,16 +288,20 @@ export default function Gallery({ canvasRef }: GalleryProps) {
                 const canvasPayload = transformItemForCanvas(item)
                 return (
                   <div
-                    onDoubleClick={() =>
+                    onDoubleClick={() => {
+                      // 🆕 Double-click → fire wishlist + add to canvas
+                      handleAddToWishlist(item)
                       canvasRef.current?.addImageToCanvas(canvasPayload)
-                    }
+                    }}
                     key={item.id || index}
                     draggable
-                    onDragStart={(e) =>
+                    onDragStart={(e) => {
+                      // 🆕 Drag start → fire wishlist
+                      handleAddToWishlist(item)
                       useMoodboardStore
                         .getState()
                         .handleDragStart(e, canvasPayload)
-                    }
+                    }}
                     className="flex cursor-grab items-center rounded-lg border border-transparent p-2 transition-colors hover:border-gray-200 hover:bg-gray-50"
                   >
                     <img
@@ -268,16 +330,20 @@ export default function Gallery({ canvasRef }: GalleryProps) {
                 const canvasPayload = transformItemForCanvas(item)
                 return (
                   <div
-                    onDoubleClick={() =>
+                    onDoubleClick={() => {
+                      // 🆕 Double-click → fire wishlist + add to canvas
+                      handleAddToWishlist(item)
                       canvasRef.current?.addImageToCanvas(canvasPayload)
-                    }
+                    }}
                     key={item.id || index}
                     draggable
-                    onDragStart={(e) =>
+                    onDragStart={(e) => {
+                      // 🆕 Drag start → fire wishlist
+                      handleAddToWishlist(item)
                       useMoodboardStore
                         .getState()
                         .handleDragStart(e, canvasPayload)
-                    }
+                    }}
                     className="flex cursor-grab items-center rounded-lg border border-transparent p-2 transition-colors hover:border-gray-200 hover:bg-gray-50"
                   >
                     <img
