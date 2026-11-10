@@ -94,14 +94,24 @@ function HomeContent() {
 
     const markInitialized = () => {
       if (cancelled) return;
-
+    
       initialized = true;
       moodboardWindow.__moodboardInitialized = true;
-
+    
+      // Tell Shopify that initial wishlist reconciliation
+      // has completed successfully.
+      window.parent.postMessage(
+        {
+          type: "MOODBOARD_INITIALIZED",
+          wishlistId,
+        },
+        SHOPIFY_ORIGIN
+      );
+    
       window.dispatchEvent(
         new Event("moodboard-initialized")
       );
-
+    
       console.log(
         "[Moodboard] Wishlist initialization completed."
       );
