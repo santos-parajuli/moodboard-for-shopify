@@ -40,51 +40,22 @@ export default function Gallery({ canvasRef }: GalleryProps) {
   // 🆕 Generic helper — accepts ANY item that has an id or productId.
   // Non-product items (uploads, text, files) are silently skipped.
   const handleAddToWishlist = (item: any) => {
-    const productId = item?.id || item?.productId || item?.product_id
-    if (!productId) {
-      // No product id → not a Shopify product. Skip silently.
-      return
-    }
+  const productId = item?.id || item?.productId || item?.product_id;
+  if (!productId) return;
 
-    // Skip already-fired products in this session
-    const idKey = String(productId)
-    if (addedIds.has(idKey)) return
-    setAddedIds((prev) => new Set(prev).add(idKey))
-
-    // Extract handle from any of these fields (whichever exists)
-    const productHandle =
-      item?.handle ||
-      item?.productHandle ||
-      item?.product_handle ||
-      (item?.pillow_url ? item.pillow_url.split("/").pop() : "") ||
-      (item?.url ? item.url.split("/").pop() : "") ||
-      ""
-
-    // Extract variant id from any of these fields
-    const variantId =
-      item?.variantId ||
-      item?.variant_id ||
-      item?.with_insert_id ||
-      item?.withInsertID ||
-      item?.cover_only_id ||
-      item?.withoutInsertID ||
-      ""
-
-    // Fire-and-forget — don't block the UI
-    void addToWishlist(productId, {
-      productHandle,
-      variantId,
-    }).catch((err) => {
-      console.warn("Wishlist add failed for", productId, err)
-      // Allow retry on failure
+  const idKey = String(productId);
+  if (addedIds.has(idKey)) return;
+  setAddedIds((prev) => new Set(prev).add(idKey));
+  
+    void addToWishlist(productId).catch((err) => {
+      console.warn("Wishlist add failed for", productId, err);
       setAddedIds((prev) => {
-        const next = new Set(prev)
-        next.delete(idKey)
-        return next
-      })
-    })
-  }
-
+        const next = new Set(prev);
+        next.delete(idKey);
+        return next;
+      });
+    });
+  };
   // 1. Resolve Main Products from favoritePillows IDs array
   const allMainProducts = useMemo<PillowItem[]>(() => {
     if (!Array.isArray(favoritePillows) || !allPillowData) return []
