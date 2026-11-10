@@ -243,26 +243,27 @@ const Canvas = forwardRef<CanvasRefActions, {}>((props, ref) => {
 
     const newId = Date.now()
 
-    const newImage: CanvasImageItem = {
-      id: newId,
-      src: imageSrc,
-      originalSrc: imageSrc,
-      transparentImageUrl: transparentUrl || undefined,
-      alt: item.title || item.alt || "Pillow Asset",
-      x,
-      y,
-      originalWidth: initialWidth,
-      originalHeight: initialHeight,
-      baseWidth: initialWidth,
-      baseHeight: initialHeight,
-      currentWidth: initialWidth,
-      currentHeight: initialHeight,
-      pillowUrl: item.url,
-      withInsertID: item.withInsertID,
-      withoutInsertID: item.withoutInsertID,
-      uploadedFromSubheader: !!item.uploadedFromSubheader,
-      isProcessing: item.uploadedFromSubheader ? false : true,
-    }
+const newImage: CanvasImageItem = {
+  id: newId,
+  productId: item.productId || undefined,
+  src: imageSrc,
+  originalSrc: imageSrc,
+  transparentImageUrl: transparentUrl || undefined,
+  alt: item.title || item.alt || "Pillow Asset",
+  x,
+  y,
+  originalWidth: initialWidth,
+  originalHeight: initialHeight,
+  baseWidth: initialWidth,
+  baseHeight: initialHeight,
+  currentWidth: initialWidth,
+  currentHeight: initialHeight,
+  pillowUrl: item.url,
+  withInsertID: item.withInsertID,
+  withoutInsertID: item.withoutInsertID,
+  uploadedFromSubheader: !!item.uploadedFromSubheader,
+  isProcessing: item.uploadedFromSubheader ? false : true,
+}
 
     addCanvasImage(newImage, true)
     setSelectedItemIds([newId])
@@ -647,6 +648,8 @@ const Canvas = forwardRef<CanvasRefActions, {}>((props, ref) => {
 
     const item: AddImagePayload = {
       image: e.dataTransfer.getData("image/src"),
+      productId:
+        e.dataTransfer.getData("productId") || undefined,
       transparentImageUrl: transparentImageUrl || undefined,
       title: e.dataTransfer.getData("image/alt"),
       withInsertID: e.dataTransfer.getData("withInsertID"),
@@ -655,8 +658,11 @@ const Canvas = forwardRef<CanvasRefActions, {}>((props, ref) => {
         e.dataTransfer.getData("pillowUrl") ||
         e.dataTransfer.getData("pillowURL"),
     }
-    addImageToCanvas(item, { x: e.clientX, y: e.clientY })
-  }
+    
+    addImageToCanvas(item, {
+      x: e.clientX,
+      y: e.clientY,
+    })
 
   const addToCart = (id: string | number) => {
     const cartUrl = `https://www.tonicliving.ca/cart/add?id=${id}&quantity=1`
