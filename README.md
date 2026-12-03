@@ -60,7 +60,7 @@ export a shareable PDF — complete with a clickable product index.
 | State        | Zustand (mood board & canvas stores) |
 | Drag & Resize| react-draggable, react-resizable |
 | E-commerce   | Shopify Storefront GraphQL API |
-| Image ops    | `sharp` (server-side), Canvas 2D (client-side) |
+| Image ops    | Canvas 2D (client-side) |
 | PDF export   | jsPDF |
 | Icons        | lucide-react, @hugeicons/react |
 
@@ -71,8 +71,7 @@ export a shareable PDF — complete with a clickable product index.
 ```
 app/
 ├── api/
-│   ├── custom-pillows/route.ts   # Google Sheets CSV → pillow feed
-│   └── removebg/route.ts         # sharp-based white removal → transparent PNG
+│   └── custom-pillows/route.ts   # Google Sheets CSV → pillow feed
 ├── layout.tsx                    # Global layout + SEO/OG metadata
 ├── page.tsx                      # Home page
 ├── onboarding/page.tsx           # 3-step onboarding wizard
@@ -168,7 +167,7 @@ launch the **onboarding wizard** before entering the mood board workspace.
 
 1. **Catalog sync** — On load, the client fetches all active products from the
    Shopify Storefront API via [lib/shopify/client.ts](lib/shopify/client.ts)
-   (auto-paginated, 250 at a time) and maps each product to a `PillowItem`
+   (loaded in 50-product pages) and maps each product to a `PillowItem`
    ([lib/types.ts](lib/types.ts)), inferring its category and parsing metafields
    for pattern, colour and material.
 2. **Onboarding** — The user completes the wizard, selecting favourite pillows
@@ -177,9 +176,8 @@ launch the **onboarding wizard** before entering the mood board workspace.
 3. **Workspace** — The gallery shows selected main products plus “goes well with”
    recommendations. Dragging an item onto the canvas calls `addImageToCanvas`
    through the canvas ref ([components/canvas/canvas.tsx](components/canvas/canvas.tsx)).
-4. **Background removal** — For uploaded photos, the client downscales the image,
-   then calls `/api/removebg`, which uses `sharp` to detect white backgrounds,
-   trim transparent padding, and return a cropped transparent PNG.
+4. **Background removal** — The editor uses Canvas 2D to downscale images,
+   remove white backgrounds, and trim transparent padding in the browser.
 5. **Custom pillows** — `/api/custom-pillows` parses a published Google Sheets CSV
    (24h cache) into additional `PillowItem`s.
 6. **Export** — [downloadbutton.tsx](components/header/downloadbutton.tsx) renders
@@ -189,19 +187,6 @@ launch the **onboarding wizard** before entering the mood board workspace.
 ---
 
 ## 🧮 API Routes
-
-### `POST /api/removebg`
-Removes a white background from an image.
-
-**Request**
-```json
-{ "imageUrl": "https://…", "mode": "auto", "padding": 20 }
-```
-- `mode`: `auto` (dynamic threshold) or `manual`
-- `padding`: transparent border size around the subject (default `20`)
-
-**Response**: an `image/png` with the background removed and the subject centred
-on a transparent square canvas.
 
 ### `GET /api/custom-pillows`
 Fetches and parses the Google Sheets custom-pillow feed (CSV). Returns

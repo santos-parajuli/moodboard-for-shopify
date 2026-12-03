@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { defaultFilter } from "cmdk";
 import { Check, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Command,
-  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -20,12 +20,11 @@ import {
 } from "@/components/ui/popover";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { fetchAllShopifyProducts } from "@/lib/shopify/client";
+import { loadCatalogCategory, useCatalogStatus, type CatalogCategory } from "@/lib/shopify/catalog";
 import useMoodboardStore from "@/lib/store/moodboardstore";
 
 import {
   PillowSelectorProps,
-  mapShopifyProductToPillowItem,
 } from "@/lib/types";
 
 export function PillowSelector({
@@ -35,177 +34,58 @@ export function PillowSelector({
   showSelectedPillows = true,
 }: PillowSelectorProps) {
   const [openPopover, setOpenPopover] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [activeCategory, setActiveCategory] = useState<
-    "pillow" | "ottoman" | "throw" | "fabric" | "hardware"
-  >("pillow");
+  const [activeCategory, setActiveCategory] = useState<CatalogCategory>("pillow");
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(50);
   const listRef = useRef<HTMLDivElement>(null);
+  const allPillowData = useMoodboardStore((state) => state.allPillowData);
+  const filterPatterns = useMoodboardStore((state) => state.filterPatterns);
+  const filterColours = useMoodboardStore((state) => state.filterColours);
+  const filterMaterials = useMoodboardStore((state) => state.filterMaterials);
+  const status = useCatalogStatus((state) => state[activeCategory] ?? "idle");
+  const isLoading = status === "idle" || status === "loading";
 
-  const {
-    allPillowData,
-    setallPillowData,
-    filterPatterns,
-    filterColours,
-    filterMaterials,
-  } = useMoodboardStore();
+  const resetResults = () => {
+    setVisibleCount(50);
+    listRef.current?.scrollTo({ top: 0 });
+  };
 
-  // Always reset to 'pillow' category whenever popover opens or closes
   const handleOpenChange = (open: boolean) => {
     setOpenPopover(open);
     if (open) {
       setActiveCategory("pillow");
+      setSearch("");
+      resetResults();
     }
   };
 
-  // Helper handler for category tab clicks
-  const handleCategoryChange = (
-    cat: "pillow" | "ottoman" | "throw" | "fabric" | "hardware",
-  ) => {
-    setActiveCategory(cat);
-    listRef.current?.scrollTo({ top: 0 });
+  const handleCategoryChange = (category: CatalogCategory) => {
+    setActiveCategory(category);
+    resetResults();
   };
-  // Add this ref at the top with your other hooks
-  const attemptedFetches = useRef<Set<string>>(new Set());
-  // FETCH ON CATEGORY CLICK
+
   useEffect(() => {
-    // 1. CACHING: Check if we already have data for this category in Zustand
-    const hasData = useMoodboardStore
-      .getState()
-      .allPillowData.some((item) => item.category === activeCategory);
-
-    // 2. If we have data, OR we already attempted to fetch it, don't fetch again
-    if (hasData || attemptedFetches.current.has(activeCategory)) {
-      setIsLoading(false);
-      return;
-    }
-
-    // Mark as fetched immediately so rapid clicks don't trigger double fetches
-    attemptedFetches.current.add(activeCategory);
-
-    async function fetchCategory() {
-      setIsLoading(true);
-      try {
-        // 3. Define specific query for the active category
-        let query = "status:active";
-        if (activeCategory === "pillow") {
-          query = "status:active AND (tag:pillow AND title:*Pillow*)";
-        } else if (activeCategory === "ottoman") {
-          query = "status:active AND (tag:ottoman AND title:*Ottoman*)";
-        } else if (activeCategory === "throw") {
-          query = "status:active AND (tag:throw AND title:*Throw*)";
-        } else if (activeCategory === "fabric") {
-          query = "status:active AND (tag:fabric AND title:*Fabric*)";
-        } else if (activeCategory === "hardware") {
-          query = "status:active AND tag:hardware";
-        }
-
-        const products = await fetchAllShopifyProducts(query);
-
-        // 4. Filter out products that do not have a valid image URL
-        const productsWithImages = products.filter((product) => {
-          return (
-            Boolean(product.featuredImage?.url) ||
-            Boolean(product.images?.nodes?.[0]?.url)
-          );
-        });
-        console.log(
-          `Fetching products for category: ${activeCategory}, total products found: ${productsWithImages.length}`,
-        );
-
-        // 5. Map to frontend model
-        let mappedPillows = productsWithImages.map(
-          mapShopifyProductToPillowItem,
-        );
-        // 5. Force the category to match the active tab.
-        mappedPillows = mappedPillows.map((p) => ({
-          ...p,
-          category: activeCategory,
-        }));
-
-        // Fetch Custom Google Sheet Pillows if active category is 'pillow'
-        if (activeCategory === "pillow") {
-          try {
-            const res = await fetch("/api/custom-pillows");
-            if (res.ok) {
-              const data = await res.json();
-              if (Array.isArray(data?.pillows)) {
-                console.log(
-                  `[PillowSelector] Fetched ${data.pillows.length} custom pillows from Google Sheets`,
-                );
-                mappedPillows = [...mappedPillows, ...data.pillows];
-              }
-            }
-          } catch (gsErr) {
-            console.error(
-              "Failed fetching custom Google Sheet pillows:",
-              gsErr,
-            );
-          }
-        }
-
-        console.log(
-          `[PillowSelector] Fetched ${mappedPillows.length} items for category: ${activeCategory}`,
-        );
-        // 6. Safely get latest state and merge with deduplication.
-        const currentData = useMoodboardStore.getState().allPillowData;
-        const mergedMap = new Map();
-        currentData.forEach((item) => mergedMap.set(item.id, item));
-        mappedPillows.forEach((item) => mergedMap.set(item.id, item));
-        const finalData = Array.from(mergedMap.values());
-        setallPillowData(finalData);
-      } catch (err) {
-        console.error("Error pulling database inventory from Shopify:", err);
-        toast.error("Failed loading product inventory from Shopify.");
-      } finally {
-        setIsLoading(false);
-      }
-    }
-
-    fetchCategory();
-  }, [activeCategory, setallPillowData]);
+    if (openPopover) void loadCatalogCategory(activeCategory);
+  }, [openPopover, activeCategory]);
 
   // Apply category tab filter AND active pattern/colour/material filters
-  const filteredProducts = allPillowData.filter((item) => {
-    if (item.category !== activeCategory) return false;
+  const filteredProducts = useMemo(() => {
+    if (!openPopover) return [];
 
-    // Pattern check: Item's pattern array must contain at least one of the selected filterPatterns
-    if (filterPatterns.length > 0) {
-      if (!Array.isArray(item.pattern) || item.pattern.length === 0) {
-        return false;
-      }
-      const hasPatternMatch = item.pattern.some((p: string) =>
-        filterPatterns.includes(p.trim()),
-      );
-      if (!hasPatternMatch) return false;
-    }
-
-    // Colour check: Item's colour array must contain at least one of the selected filterColours
-    if (filterColours.length > 0) {
-      if (!Array.isArray(item.colour) || item.colour.length === 0) {
-        return false;
-      }
-      const hasColourMatch = item.colour.some((c: string) =>
-        filterColours.includes(c.trim()),
-      );
-      if (!hasColourMatch) return false;
-    }
-
-    // Material check: Item's fabricMaterial array must contain at least one of the selected filterMaterials
-    if (filterMaterials.length > 0) {
-      if (
-        !Array.isArray(item.fabricMaterial) ||
-        item.fabricMaterial.length === 0
-      ) {
-        return false;
-      }
-      const hasMaterialMatch = item.fabricMaterial.some((m: string) =>
-        filterMaterials.includes(m.trim()),
-      );
-      if (!hasMaterialMatch) return false;
-    }
-
-    return true;
-  });
+    const selectedFilters = [filterPatterns, filterColours, filterMaterials];
+    return allPillowData
+      .filter((item) => {
+        if (item.category !== activeCategory) return false;
+        const values = [item.pattern, item.colour, item.fabricMaterial];
+        return selectedFilters.every((selected, index) =>
+          !selected.length || values[index]?.some((value) => selected.includes(value.trim())),
+        );
+      })
+      .map((item) => ({ item, score: search ? defaultFilter(item.name, search) : 1 }))
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map(({ item }) => item);
+  }, [openPopover, allPillowData, activeCategory, filterPatterns, filterColours, filterMaterials, search]);
 
   const isMaxReached =
     maxSelections !== undefined && selectedPillows.length >= maxSelections;
@@ -280,7 +160,7 @@ export function PillowSelector({
         className="w-(--radix-popover-trigger-width) overflow-hidden rounded-2xl border p-0 shadow-xl"
         align="start"
       >
-        <Command className="rounded-none">
+        <Command className="rounded-none" shouldFilter={false}>
           <CommandInput
             placeholder={`Type name to filter ${
               activeCategory === "pillow"
@@ -294,9 +174,10 @@ export function PillowSelector({
                       : "hardware"
             } instantly...`}
             className="h-11 text-xs"
-            onValueChange={() => {
-              // Scroll results back to top on every keystroke
-              listRef.current?.scrollTo({ top: 0 });
+            value={search}
+            onValueChange={(value) => {
+              setSearch(value);
+              resetResults();
             }}
           />
           <div className="flex items-center gap-1.5 overflow-hidden border-b px-3 py-2 text-xs">
@@ -357,7 +238,7 @@ export function PillowSelector({
             </Badge>
           </div>
           <CommandList ref={listRef} className="max-h-56">
-            {isLoading ? (
+            {isLoading && !filteredProducts.length ? (
               // Skeleton rows shown instantly while data streams in
               <div className="space-y-1 p-2">
                 {Array.from({ length: 6 }).map((_, i) => (
@@ -376,23 +257,28 @@ export function PillowSelector({
               </div>
             ) : (
               <>
-                <CommandEmpty className="p-4 text-center text-xs text-muted-foreground">
-                  No dynamic matches found for this category.
-                </CommandEmpty>
+                {status === "complete" && !filteredProducts.length && (
+                  <p className="p-4 text-center text-xs text-muted-foreground">
+                    No matching products.
+                  </p>
+                )}
                 <CommandGroup>
-                  {filteredProducts.map((pillow) => {
+                  {filteredProducts.slice(0, visibleCount).map((pillow) => {
                     const isSelected = selectedPillows.includes(pillow.id);
                     return (
                       <CommandItem
                         key={pillow.id}
-                        value={pillow.name}
+                        value={pillow.id}
                         onSelect={() => handlePillowSelect(pillow.id)}
                         className="flex cursor-pointer items-center justify-between px-3 py-2"
                       >
                         <div className="flex items-center gap-3">
                           {pillow.image_url && (
                             <img
-                              src={pillow.image_url}
+                              src={pillow.thumbnail_url || pillow.image_url}
+                              loading="lazy"
+                              width={32}
+                              height={32}
                               alt={pillow.name}
                               className="h-8 w-8 shrink-0 rounded-md border bg-muted object-cover"
                             />
@@ -419,6 +305,19 @@ export function PillowSelector({
                     );
                   })}
                 </CommandGroup>
+                {filteredProducts.length > visibleCount && (
+                  <CommandItem value="load-more-products" onSelect={() => setVisibleCount((count) => count + 50)}>
+                    Show more products
+                  </CommandItem>
+                )}
+                {isLoading && (
+                  <p role="status" className="p-2 text-xs text-muted-foreground">Loading more products…</p>
+                )}
+                {status === "error" && (
+                  <CommandItem value="retry-catalog" onSelect={() => void loadCatalogCategory(activeCategory)}>
+                    Product loading failed. Retry
+                  </CommandItem>
+                )}
               </>
             )}
           </CommandList>

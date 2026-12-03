@@ -1,6 +1,6 @@
 import { create } from "zustand"
 
-import { CustomCanvasElement, CanvasState } from "@/lib/types"
+import type { CanvasState } from "@/lib/types"
 
 const useCanvasStore = create<CanvasState>((set) => ({
   canvasRef: null,

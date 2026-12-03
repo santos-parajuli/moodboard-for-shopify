@@ -18,8 +18,9 @@ import {
 } from "@/lib/shopify/client"
 
 export default function Gallery({ canvasRef }: GalleryProps) {
-  const { favoritePillows, allPillowData, setFavoritePillows } =
-    useMoodboardStore()
+  const favoritePillows = useMoodboardStore((state) => state.favoritePillows)
+  const allPillowData = useMoodboardStore((state) => state.allPillowData)
+  const setFavoritePillows = useMoodboardStore((state) => state.setFavoritePillows)
 
   const [selectedMainProductId, setSelectedMainProductId] =
     useState<string | null>(null)

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { devtools } from "zustand/middleware";
+import { normalizeShopifyProductId } from "@/lib/shopify/product-id";
 import {
   CanvasImageItem,
   CanvasTextItem,
@@ -12,23 +13,22 @@ const MAX_HISTORY = 50;
 const commitCanvasState = (
   activeId: string,
   moodboards: Moodboard[],
-  state: any,
+  state: MoodboardState,
 ) => {
   const mb = moodboards.find((m) => m.id === activeId);
   if (!mb) return {};
 
-  const currentHistories = state.histories || {};
-  const currentIndexes = state.historyIndexes || {};
+  const currentHistories = state.histories;
+  const currentIndexes = state.historyIndexes;
 
   const history = currentHistories[activeId] || [];
-  const index =
-    currentIndexes[activeId] !== undefined ? currentIndexes[activeId] : -1;
+  const index = currentIndexes[activeId] ?? -1;
 
   const nextHistory = history.slice(0, index + 1);
 
   nextHistory.push({
-    canvasImages: (mb.canvasImages || []).map((img: any) => ({ ...img })),
-    canvasTexts: (mb.canvasTexts || []).map((txt: any) => ({ ...txt })),
+    canvasImages: mb.canvasImages,
+    canvasTexts: mb.canvasTexts,
   });
 
   if (nextHistory.length > MAX_HISTORY) {
@@ -99,7 +99,13 @@ const useMoodboardStore = create<MoodboardState>()(
         });
       },
 
-      setallPillowData: (data) => set({ allPillowData: data }),
+      mergeCatalogProducts: (products) =>
+        set((state) => {
+          if (!products.length) return state;
+          const catalog = new Map(state.allPillowData.map((product) => [product.id, product]));
+          for (const product of products) catalog.set(product.id, product);
+          return { allPillowData: [...catalog.values()] };
+        }),
 
       setIsTextMode: (active) => set({ isTextMode: active }),
 
@@ -345,6 +351,96 @@ const useMoodboardStore = create<MoodboardState>()(
           filterPatterns: [],
           filterColours: [],
           filterMaterials: [],
+        }),
+
+      applyWishlistCanvas: (boardId, productIds, images) => {
+        const state = get();
+        const board = state.getMoodboardState();
+        if (board?.id !== boardId) return false;
+
+        const incomingIds = new Set(productIds);
+        const canvasImages = board.canvasImages.filter((image) => {
+          const id = normalizeShopifyProductId(image.productId);
+          return !id || incomingIds.has(id);
+        });
+        canvasImages.push(...images);
+        const catalogIds = productIds.map((id) => `gid://shopify/Product/${id}`);
+        const previousIds = new Set(board.canvasImages.map((image) => image.productId));
+        const removedIds = new Set(
+          [...previousIds].filter((id) => {
+            const numericId = normalizeShopifyProductId(id);
+            return numericId && !incomingIds.has(numericId);
+          }),
+        );
+        const moodboards = state.moodboards.map((item) => item.id === boardId
+          ? {
+              ...board,
+              canvasImages,
+              selectedGalleryItems: [...new Set([
+                ...board.selectedGalleryItems.filter((id) => !removedIds.has(id)),
+                ...catalogIds,
+              ])],
+            }
+          : item);
+        const canvasChanged = images.length > 0 || canvasImages.length !== board.canvasImages.length;
+
+        set({
+          moodboards,
+          favoritePillows: [...new Set([
+            ...state.favoritePillows.filter((id) => !removedIds.has(id)),
+            ...catalogIds,
+          ])],
+          ...(canvasChanged ? commitCanvasState(boardId, moodboards, state) : {}),
+        });
+        return true;
+      },
+
+      moveCanvasItems: (positions, commit) =>
+        set((state) => {
+          const board = state.getMoodboardState();
+          if (!board || !positions.size) return state;
+
+          const move = <Item extends CanvasImageItem | CanvasTextItem>(item: Item): Item => {
+            const position = positions.get(item.id);
+            if (!position || (item.x === position.x && item.y === position.y)) return item;
+            return { ...item, ...position };
+          };
+          const moodboards = state.moodboards.map((item) => item.id === board.id
+            ? {
+                ...board,
+                canvasImages: board.canvasImages.map(move),
+                canvasTexts: board.canvasTexts.map(move),
+              }
+            : item);
+
+          return {
+            moodboards,
+            ...(commit ? commitCanvasState(board.id, moodboards, state) : {}),
+          };
+        }),
+
+      finishCanvasImageProcessing: (boardId, image, src) =>
+        set((state) => {
+          const finish = (item: CanvasImageItem) =>
+            item.id === image.id && item.src === image.src && item.isProcessing
+              ? { ...item, ...(src ? { src, dataUrl: src } : {}), isProcessing: false }
+              : item;
+          const snapshots = state.histories[boardId];
+          if (!state.moodboards.some((board) => board.id === boardId)) return state;
+          return {
+            moodboards: state.moodboards.map((board) => board.id === boardId
+              ? { ...board, canvasImages: board.canvasImages.map(finish) }
+              : board),
+            ...(snapshots ? {
+              histories: {
+                ...state.histories,
+                [boardId]: snapshots.map((snapshot) => ({
+                  ...snapshot,
+                  canvasImages: snapshot.canvasImages.map(finish),
+                })),
+              },
+            } : {}),
+          };
         }),
 
       updateCanvasImage: (id, newProps, skipHistory) =>

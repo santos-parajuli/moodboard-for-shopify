@@ -6,7 +6,7 @@ import Settings from "./settings";
 import Image from "next/image";
 
 const Header = () => {
-  const { region } = useMoodboardStore();
+  const region = useMoodboardStore((state) => state.region);
 
   return (
     <div id="header" className="border-b p-5">

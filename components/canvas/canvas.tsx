@@ -9,6 +9,7 @@ import {
   useCallback,
 } from "react"
 import useMoodboardStore from "@/lib/store/moodboardstore"
+import { normalizeShopifyProductId } from "@/lib/shopify/product-id"
 import useCanvasStore from "@/lib/store/canvasStore"
 import DraggableImage from "./draggableimage"
 import DraggableText from "./draggabletext"
@@ -29,6 +30,7 @@ import {
   DropPosition,
   AddImagePayload,
   CanvasRefActions,
+  PillowItem,
 } from "@/lib/types"
 import {
   downscaleImageForApi,
@@ -39,7 +41,60 @@ import {
 const DEFAULT_INITIAL_CANVAS_IMAGE_SIZE = 100
 const PIXELS_PER_UNIT = 10
 
-const Canvas = forwardRef<CanvasRefActions, {}>((props, ref) => {
+const EMPTY_IMAGES: CanvasImageItem[] = []
+const EMPTY_TEXTS: CanvasTextItem[] = []
+
+function createCanvasImage(item: AddImagePayload): CanvasImageItem | undefined {
+  const transparentUrl = item.transparentImageUrl
+  const source = transparentUrl || item.image || item.src
+  if (!source) return
+
+  const src = source.startsWith("//") ? "https:" + source : source
+  const size = (item.title || item.alt || "").match(/(\d+)\s*x\s*(\d+)/i)
+  const defaultSize = item.uploadedFromSubheader ? 30 * PIXELS_PER_UNIT : DEFAULT_INITIAL_CANVAS_IMAGE_SIZE
+  const hasCustomSize = item.customWidth && item.customHeight
+  const width = hasCustomSize ? Number(item.customWidth) * PIXELS_PER_UNIT : size ? Number(size[2]) * PIXELS_PER_UNIT : defaultSize
+  const height = hasCustomSize ? Number(item.customHeight) * PIXELS_PER_UNIT : size ? Number(size[1]) * PIXELS_PER_UNIT : defaultSize
+
+  return {
+    id: crypto.randomUUID?.() ?? `image-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    productId: item.productId,
+    src,
+    originalSrc: src,
+    transparentImageUrl: transparentUrl,
+    alt: item.title || item.alt || "Pillow Asset",
+    x: 0,
+    y: 0,
+    originalWidth: width,
+    originalHeight: height,
+    baseWidth: width,
+    baseHeight: height,
+    currentWidth: width,
+    currentHeight: height,
+    pillowUrl: item.url,
+    withInsertID: item.withInsertID,
+    withoutInsertID: item.withoutInsertID,
+    uploadedFromSubheader: Boolean(item.uploadedFromSubheader),
+    isProcessing: !item.uploadedFromSubheader,
+  }
+}
+
+async function prepareCanvasImages(boardId: string, images: CanvasImageItem[]) {
+  for (const image of images) {
+    try {
+      const source = image.transparentImageUrl
+        ? image.src
+        : await removeWhiteBackground(await downscaleImageForApi(image.src, 500))
+      const src = await autocropTransparentImage(source)
+      useMoodboardStore.getState().finishCanvasImageProcessing(boardId, image, src)
+    } catch (error) {
+      console.warn("Canvas image processing failed:", error)
+      useMoodboardStore.getState().finishCanvasImageProcessing(boardId, image)
+    }
+  }
+}
+
+const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
   // Pull states & explicit setters directly matching your global store architecture
   const getMoodboardState = useMoodboardStore(
     (state) => state.getMoodboardState
@@ -53,9 +108,6 @@ const Canvas = forwardRef<CanvasRefActions, {}>((props, ref) => {
   )
   const clearSelectedItems = useMoodboardStore(
     (state) => state.clearSelectedItems
-  )
-  const toggleSelectedItem = useMoodboardStore(
-    (state) => state.toggleSelectedItem
   )
   const addCanvasImage = useMoodboardStore((state) => state.addCanvasImage)
   const deleteCanvasItem = useMoodboardStore((state) => state.deleteCanvasItem)
@@ -81,11 +133,13 @@ const Canvas = forwardRef<CanvasRefActions, {}>((props, ref) => {
 
   const setCanvasRef = useCanvasStore((state) => state.setCanvasRef)
 
-  const activeMoodboard = getMoodboardState()
-  const canvasImages = (activeMoodboard?.canvasImages ||
-    []) as unknown as CanvasImageItem[]
-  const canvasTexts = (activeMoodboard?.canvasTexts || []) as CanvasTextItem[]
+  const activeMoodboard = useMoodboardStore((state) =>
+    state.moodboards.find((board) => board.id === state.activeMoodboardId)
+  )
+  const canvasImages = activeMoodboard?.canvasImages ?? EMPTY_IMAGES
+  const canvasTexts = activeMoodboard?.canvasTexts ?? EMPTY_TEXTS
   const canvasRef = useRef<HTMLDivElement>(null)
+  const commandRef = useRef<CanvasRefActions>(null)
 
   // Internal clipboard buffer for copying/pasting canvas elements
   const copiedItemsRef = useRef<{
@@ -180,117 +234,62 @@ const Canvas = forwardRef<CanvasRefActions, {}>((props, ref) => {
     item: AddImagePayload,
     dropPosition?: DropPosition
   ) => {
-    const transparentUrl =
-      item.transparentImageUrl ||
-      (item as any).transparent_image_url ||
-      (item as any).transparent_url ||
-      (item as any).transparentUrl
+    const boardId = useMoodboardStore.getState().activeMoodboardId
+    const image = createCanvasImage(item)
+    if (!boardId || !image) return
 
-    const hasTransparentImage = Boolean(transparentUrl)
-    const imageSrc = (() => {
-      let src = transparentUrl || item.image || item.src
-      if (!src) return null
-      if (src.startsWith("//")) src = "https:" + src
-      return src
-    })()
-
-    if (!imageSrc) {
-      console.warn("Item has no image source.")
-      return
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (rect) {
+      image.x = dropPosition ? dropPosition.x - rect.left - image.currentWidth / 2 : rect.width - image.currentWidth - 50
+      image.y = dropPosition ? dropPosition.y - rect.top - image.currentHeight / 2 : 50
     }
 
-    const extractDimensions = (title: string) => {
-      const match = title.match(/(\d+)x(\d+)/i)
-      if (match) {
-        return {
-          height: parseInt(match[1], 10),
-          width: parseInt(match[2], 10),
-        }
+    addCanvasImage(image)
+    setSelectedItemIds([image.id])
+    if (image.isProcessing) void prepareCanvasImages(boardId, [image])
+  }
+
+  const importWishlist = (boardId: string, productIds: string[], products: PillowItem[]) => {
+    const state = useMoodboardStore.getState()
+    const board = state.getMoodboardState()
+    const element = canvasRef.current
+    if (board?.id !== boardId || !element) return false
+
+    const existing = new Set(board.canvasImages.map((image) => normalizeShopifyProductId(image.productId)))
+    const images: CanvasImageItem[] = []
+    const gap = 24
+    const maxWidth = Math.max(element.clientWidth - gap, gap)
+    let x = gap
+    let y = gap
+    let rowHeight = 0
+
+    for (const product of products) {
+      if (existing.has(normalizeShopifyProductId(product.id))) continue;
+      const image = createCanvasImage({
+        productId: product.id,
+        image: product.image_url,
+        transparentImageUrl: product.transparent_image_url,
+        title: product.name,
+        url: product.pillow_url,
+        withInsertID: product.with_insert_id,
+        withoutInsertID: product.cover_only_id,
+      })
+      if (!image) return false
+      if (x > gap && x + image.currentWidth > maxWidth) {
+        x = gap
+        y += rowHeight + gap
+        rowHeight = 0
       }
-      return null
+      image.x = x
+      image.y = y
+      x += image.currentWidth + gap
+      rowHeight = Math.max(rowHeight, image.currentHeight)
+      images.push(image)
     }
 
-    let initialWidth: number
-    let initialHeight: number
-    const dimensions = extractDimensions(item.title || item.alt || "")
-
-    if (item.customWidth && item.customHeight) {
-      initialWidth = item.customWidth * PIXELS_PER_UNIT
-      initialHeight = item.customHeight * PIXELS_PER_UNIT
-    } else if (dimensions) {
-      initialWidth = dimensions.width * PIXELS_PER_UNIT
-      initialHeight = dimensions.height * PIXELS_PER_UNIT
-    } else {
-      const defSize = item.uploadedFromSubheader
-        ? 30 * PIXELS_PER_UNIT
-        : DEFAULT_INITIAL_CANVAS_IMAGE_SIZE
-      initialWidth = defSize
-      initialHeight = defSize
-    }
-
-    let x = 0
-    let y = 0
-    if (canvasRef.current) {
-      const canvasRect = canvasRef.current.getBoundingClientRect()
-      if (dropPosition) {
-        x = dropPosition.x - canvasRect.left - initialWidth / 2
-        y = dropPosition.y - canvasRect.top - initialHeight / 2
-      } else {
-        x = canvasRect.width - initialWidth - 50
-        y = 50
-      }
-    }
-
-    const newId = Date.now()
-
-const newImage: CanvasImageItem = {
-  id: newId,
-  productId: item.productId || undefined,
-  src: imageSrc,
-  originalSrc: imageSrc,
-  transparentImageUrl: transparentUrl || undefined,
-  alt: item.title || item.alt || "Pillow Asset",
-  x,
-  y,
-  originalWidth: initialWidth,
-  originalHeight: initialHeight,
-  baseWidth: initialWidth,
-  baseHeight: initialHeight,
-  currentWidth: initialWidth,
-  currentHeight: initialHeight,
-  pillowUrl: item.url,
-  withInsertID: item.withInsertID,
-  withoutInsertID: item.withoutInsertID,
-  uploadedFromSubheader: !!item.uploadedFromSubheader,
-  isProcessing: item.uploadedFromSubheader ? false : true,
-}
-
-    addCanvasImage(newImage, true)
-    setSelectedItemIds([newId])
-
-    if (item.uploadedFromSubheader) {
-      updateCanvasImage(newId, { isProcessing: false })
-      return
-    }
-
-    if (hasTransparentImage) {
-      const runAutocrop = async () => {
-        let croppedSrc = imageSrc
-        try {
-          croppedSrc = await autocropTransparentImage(imageSrc)
-        } catch (err) {
-          console.warn("Autocrop failed, using original:", err)
-        }
-        updateCanvasImage(newId, {
-          src: croppedSrc,
-          dataUrl: croppedSrc,
-          isProcessing: false,
-        })
-      }
-      runAutocrop()
-    } else {
-      handleRemoveBackground(newId, imageSrc)
-    }
+    if (!state.applyWishlistCanvas(boardId, productIds, images)) return false
+    void prepareCanvasImages(boardId, images)
+    return true
   }
 
   const handleRemoveBackground = async (id: number | string, src: string) => {
@@ -310,10 +309,14 @@ const newImage: CanvasImageItem = {
     }
   }
 
-  useImperativeHandle(ref, () => ({
+  const getCanvasCommands = () => ({
     addImageToCanvas,
     handleRemoveBackground,
-  }))
+    importWishlist,
+    startCrop,
+  })
+  useImperativeHandle(ref, getCanvasCommands)
+  useImperativeHandle(commandRef, getCanvasCommands)
 
   useEffect(() => {
     if (resizingImageId) {
@@ -366,112 +369,61 @@ const newImage: CanvasImageItem = {
     clearSelectedItems()
   }
 
-  const handleDrag = useCallback(
-    (e: any, ui: { x: number; y: number }, id: number | string) => {
-      const isMultiSelectActive = e.shiftKey || e.ctrlKey || e.metaKey
-      const isDraggingUnselected = !selectedItemIds.includes(id)
+  const dragOrigin = useRef<{
+    boardId: string
+    itemId: string | number
+    anchor: DropPosition
+    positions: Map<string | number, DropPosition>
+  } | null>(null)
 
-      let newSelectedIds = [...selectedItemIds]
+  const moveSelection = (
+    event: MouseEvent | TouchEvent,
+    position: DropPosition,
+    id: string | number,
+    stopped: boolean,
+  ) => {
+    const state = useMoodboardStore.getState()
+    const board = state.getMoodboardState()
+    if (!board) return
 
-      if (isDraggingUnselected) {
-        if (!isMultiSelectActive) {
-          newSelectedIds = getGroupMemberIds(id)
-          setSelectedItemIds(newSelectedIds)
-        }
+    let origin = dragOrigin.current
+    const wasDragging = Boolean(origin && origin.boardId === board.id && origin.itemId === id)
+    if (!origin || origin.boardId !== board.id || origin.itemId !== id) {
+      const items = [...board.canvasImages, ...board.canvasTexts]
+      const anchor = items.find((item) => item.id === id)
+      if (!anchor) return
+      const modified = event.shiftKey || event.ctrlKey || event.metaKey
+      const selection = state.selectedItemIds.includes(id) || modified
+        ? [...new Set([...state.selectedItemIds, id])]
+        : items.filter((item) => item.id === id || (anchor.groupId && anchor.groupId === item.groupId))
+            .map((item) => item.id)
+      const positions = new Map(
+        items.filter((item) => selection.includes(item.id))
+          .map((item) => [item.id, { x: item.x, y: item.y }])
+      )
+      origin = { boardId: board.id, itemId: id, anchor, positions }
+      if (!stopped && !modified && !state.selectedItemIds.includes(id)) {
+        state.setSelectedItemIds(selection)
       }
+    }
 
-      newSelectedIds.forEach((selectedId) => {
-        const img = canvasImages.find((img) => img.id === selectedId)
-        const txt = canvasTexts.find((txt) => txt.id === selectedId)
+    dragOrigin.current = stopped ? null : origin
+    const dx = position.x - origin.anchor.x
+    const dy = position.y - origin.anchor.y
+    const moved = dx !== 0 || dy !== 0
+    if (stopped && !moved && !wasDragging) return
 
-        if (!img && !txt) return
+    const positions = new Map<string | number, DropPosition>()
+    for (const [itemId, start] of origin.positions) {
+      positions.set(itemId, { x: start.x + dx, y: start.y + dy })
+    }
+    state.moveCanvasItems(positions, stopped && moved)
+  }
 
-        const baseX = img?.x || txt?.x || 0
-        const baseY = img?.y || txt?.y || 0
-
-        const targetItemX =
-          canvasImages.find((i) => i.id === id)?.x ||
-          canvasTexts.find((t) => t.id === id)?.x ||
-          0
-        const targetItemY =
-          canvasImages.find((i) => i.id === id)?.y ||
-          canvasTexts.find((t) => t.id === id)?.y ||
-          0
-
-        const deltaX = selectedId === id ? ui.x - baseX : ui.x - targetItemX
-        const deltaY = selectedId === id ? ui.y - baseY : ui.y - targetItemY
-
-        if (img)
-          updateCanvasImage(
-            selectedId,
-            { x: baseX + deltaX, y: baseY + deltaY },
-            true
-          )
-        if (txt)
-          updateCanvasText(
-            selectedId,
-            { x: baseX + deltaX, y: baseY + deltaY },
-            true
-          )
-      })
-    },
-    [
-      selectedItemIds,
-      canvasImages,
-      canvasTexts,
-      updateCanvasImage,
-      updateCanvasText,
-      setSelectedItemIds,
-    ]
-  )
-
-  const handleDragStop = useCallback(
-    (e: any, ui: { x: number; y: number }, id: number | string) => {
-      const isMultiSelectActive = e.shiftKey || e.ctrlKey || e.metaKey
-      const isDraggingUnselected = !selectedItemIds.includes(id)
-
-      let finalSelectedIds = [...selectedItemIds]
-      if (isDraggingUnselected && !isMultiSelectActive) {
-        finalSelectedIds = getGroupMemberIds(id)
-      }
-
-      finalSelectedIds.forEach((selectedId) => {
-        const img = canvasImages.find((img) => img.id === selectedId)
-        const txt = canvasTexts.find((txt) => txt.id === selectedId)
-        if (!img && !txt) return
-
-        const baseX = img?.x || txt?.x || 0
-        const baseY = img?.y || txt?.y || 0
-
-        const targetItemX =
-          canvasImages.find((i) => i.id === id)?.x ||
-          canvasTexts.find((t) => t.id === id)?.x ||
-          0
-        const targetItemY =
-          canvasImages.find((i) => i.id === id)?.y ||
-          canvasTexts.find((t) => t.id === id)?.y ||
-          0
-
-        const deltaX = selectedId === id ? ui.x - baseX : ui.x - targetItemX
-        const deltaY = selectedId === id ? ui.y - baseY : ui.y - targetItemY
-
-        if (img)
-          updateCanvasImage(selectedId, {
-            x: baseX + deltaX,
-            y: baseY + deltaY,
-          })
-        if (txt)
-          updateCanvasText(selectedId, { x: baseX + deltaX, y: baseY + deltaY })
-      })
-    },
-    [
-      selectedItemIds,
-      canvasImages,
-      canvasTexts,
-      updateCanvasImage,
-      updateCanvasText,
-    ]
-  )
+  const handleDrag = (event: MouseEvent | TouchEvent, position: DropPosition, id: string | number) =>
+    moveSelection(event, position, id, false)
+  const handleDragStop = (event: MouseEvent | TouchEvent, position: DropPosition, id: string | number) =>
+    moveSelection(event, position, id, true)
 
   const handleResizeStop = useCallback(
     (id: number | string, newWidth: number, newHeight: number) => {
@@ -697,105 +649,6 @@ const newImage: CanvasImageItem = {
     )
     setMoodboardState({ canvasImages: [imageToMove, ...filteredImages] })
   }
-  // Publish user-initiated canvas membership changes only after the
-  // initial Shopify wishlist snapshot has been reconciled in page.tsx.
-  useEffect(() => {
-    let initialized = false;
-    let lastSignature: string | null = null;
-
-    const normalizeProductId = (value: unknown): string => {
-      const match = String(value ?? "").match(/(\d+)$/);
-      return match ? match[1] : "";
-    };
-
-    const getCanvasSnapshot = () => {
-      const state = useMoodboardStore.getState();
-      const board = state.moodboards.find(
-        (item) => item.id === state.activeMoodboardId
-      );
-      if (!board) return null;
-
-      const productIds = Array.from(
-        new Set(
-          board.canvasImages
-            .map((image) => normalizeProductId(image.productId))
-            .filter(Boolean)
-        )
-      ).sort();
-
-      return {
-        productIds,
-        signature: `${board.id}:${productIds.join(",")}`,
-      };
-    };
-
-    const publishCanvas = () => {
-      if (!initialized || window.parent === window) return;
-      if (
-        (window as Window & { __moodboardInitialized?: boolean })
-          .__moodboardInitialized !== true
-      ) return;
-
-      const snapshot = getCanvasSnapshot();
-      if (!snapshot || snapshot.signature === lastSignature) return;
-
-      const params = new URLSearchParams(window.location.search);
-      const parentOrigin = params.get("parent_origin");
-      const wishlistId = params.get("wishlist_id");
-      if (!parentOrigin || !wishlistId) return;
-
-      let targetOrigin: string;
-      try {
-        targetOrigin = new URL(parentOrigin).origin;
-      } catch {
-        return;
-      }
-      if (targetOrigin !== parentOrigin) return;
-
-      window.parent.postMessage(
-        {
-          type: "MOODBOARD_CANVAS_CHANGED",
-          wishlistId,
-          initialized: true,
-          productIds: snapshot.productIds,
-        },
-        targetOrigin
-      );
-
-      lastSignature = snapshot.signature;
-      console.log(
-        "[Moodboard Sync] Canvas membership changed:",
-        snapshot.productIds
-      );
-    };
-
-    const handleInitialized = () => {
-      initialized = true;
-      // Shopify supplied this initial membership. Seed the signature
-      // instead of echoing the initial state back to WishlistSuite.
-      lastSignature = getCanvasSnapshot()?.signature ?? null;
-      console.log(
-        "[Moodboard Sync] Initial wishlist loaded; listening for canvas edits."
-      );
-    };
-
-    window.addEventListener("moodboard-initialized", handleInitialized);
-
-    if (
-      (window as Window & { __moodboardInitialized?: boolean })
-        .__moodboardInitialized === true
-    ) {
-      handleInitialized();
-    }
-
-    const unsubscribe = useMoodboardStore.subscribe(publishCanvas);
-
-    return () => {
-      window.removeEventListener("moodboard-initialized", handleInitialized);
-      unsubscribe();
-    };
-  }, []);
-
   useEffect(() => {
     if (selectedItemIds.length > 0 && canvasRef.current) {
       canvasRef.current.focus()
@@ -970,13 +823,10 @@ const newImage: CanvasImageItem = {
     handleDuplicate,
   ])
 
-  // Expose reference via canvasStore
   useEffect(() => {
-    setCanvasRef({
-      current: { addImageToCanvas, handleRemoveBackground, startCrop },
-    } as any)
+    setCanvasRef(commandRef)
     return () => setCanvasRef(null)
-  }, [addImageToCanvas, setCanvasRef])
+  }, [setCanvasRef])
 
   // Paste event listener for direct pasting
   useEffect(() => {

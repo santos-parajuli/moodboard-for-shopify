@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useState } from "react"
-import jsPDF from "jspdf"
+import type { jsPDF as PdfDocument } from "jspdf"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import useMoodboardStore from "@/lib/store/moodboardstore"
@@ -12,8 +12,6 @@ import {
 } from "@/lib/types"
 
 const DownloadButton = () => {
-  const { moodboards, getMoodboardState, region, name } = useMoodboardStore()
-  const activeMoodboard = getMoodboardState()
   const [isDownloading, setIsDownloading] = useState<boolean>(false)
 
   // Helper to fetch image URL and convert to Data URI without any size optimization
@@ -36,7 +34,7 @@ const DownloadButton = () => {
 
   // Add image to PDF directly at exact coordinates with object-cover cropping, without compression
   const addImageWithCover = async (
-    pdf: jsPDF,
+    pdf: PdfDocument,
     imgData: string,
     x: number,
     y: number,
@@ -150,15 +148,18 @@ const DownloadButton = () => {
     })
   }
 
-  const handleDownload = async () => {
+  const handleDownload = () => {
+    const { moodboards, getMoodboardState, region, name } = useMoodboardStore.getState()
+    const activeMoodboard = getMoodboardState()
     if (!moodboards || !moodboards.length) {
       toast.error("No moodboards to download")
       return
     }
 
     setIsDownloading(true)
-    const downloadPromise = new Promise<string>(async (resolve, reject) => {
+    const downloadPromise = (async () => {
       try {
+        const { jsPDF } = await import("jspdf")
         const pdf = new jsPDF({
           orientation: "landscape",
           unit: "pt",
@@ -505,23 +506,22 @@ const DownloadButton = () => {
           }),
         }))
         const metadata = { moodboards: cleanedMoodboards, name, region }
-        console.log("PDF Metadata:", metadata)
 
         pdf.addMetadata(JSON.stringify(metadata), "jspdf:metadata")
         pdf.save(`${name || "moodboard"}.pdf`)
-        resolve("Mood boards downloaded successfully!")
+        return "Mood boards downloaded successfully!"
       } catch (error) {
         console.error("Error during PDF generation:", error)
-        reject("Failed to download mood boards")
+        throw new Error("Failed to download mood boards")
       } finally {
         setIsDownloading(false)
       }
-    })
+    })()
 
     toast.promise(downloadPromise, {
       loading: "Generating Your Mood Boards...",
       success: (message) => message,
-      error: (err: any) => err,
+      error: "Failed to download mood boards",
     })
   }
 

@@ -25,10 +25,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { toast } from "sonner"
 import useMoodboardStore from "@/lib/store/moodboardstore"
-import useCanvasStore from "@/lib/store/canvasStore"
 import DeleteMoodboardDialog from "./deletemoodboarddialog"
 
 import { CanvasImageItem } from "@/lib/types"
+import { readMoodboardPdfMetadata } from "@/lib/utils/moodboardPdf"
 import { autocropTransparentImage } from "@/lib/utils/imageOptimizer"
 
 const Settings = () => {
@@ -50,7 +50,6 @@ const Settings = () => {
   } = useMoodboardStore()
 
   const activeMoodboard = getMoodboardState()
-  const { canvasRef } = useCanvasStore()
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -98,15 +97,7 @@ const Settings = () => {
         if (!result) return
 
         if (file.type === "application/pdf") {
-          const pdfjsLib = require("pdfjs-dist")
-          pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`
-          const pdfData = new Uint8Array(result as ArrayBuffer)
-          const loadingTask = pdfjsLib.getDocument({ data: pdfData })
-          const pdfDoc = await loadingTask.promise
-          const metadata = await pdfDoc.getMetadata()
-          const compressedMetadata =
-            metadata.info.moodboardData ||
-            metadata.metadata?.get("jspdf:metadata")
+          const compressedMetadata = await readMoodboardPdfMetadata(result as ArrayBuffer)
 
           if (!compressedMetadata) {
             toast.error("PDF does not contain moodboard data.")

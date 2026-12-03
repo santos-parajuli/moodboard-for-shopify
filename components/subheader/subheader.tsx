@@ -3,6 +3,7 @@
 import React, { useState, useRef, useCallback } from "react"
 import { PillowSelector } from "../pillowselector"
 import { ProductFilter } from "../productfilter"
+import { useShallow } from "zustand/react/shallow"
 import useMoodboardStore from "@/lib/store/moodboardstore"
 import useCanvasStore from "@/lib/store/canvasStore"
 import {
@@ -93,10 +94,29 @@ function SubHeader() {
     sendActiveToBack,
     isTextMode,
     setIsTextMode,
-    getMoodboardState,
+    activeMB,
     resizingImageId,
     setResizingImageId,
-  } = useMoodboardStore()
+  } = useMoodboardStore(useShallow((state) => ({
+    favoritePillows: state.favoritePillows,
+    setFavoritePillows: state.setFavoritePillows,
+    selectedItemIds: state.selectedItemIds,
+    clearSelectedItems: state.clearSelectedItems,
+    deleteCanvasItem: state.deleteCanvasItem,
+    groupSelectedItems: state.groupSelectedItems,
+    ungroupSelectedItems: state.ungroupSelectedItems,
+    undo: state.undo,
+    redo: state.redo,
+    canUndo: state.canUndo(),
+    canRedo: state.canRedo(),
+    bringActiveToFront: state.bringActiveToFront,
+    sendActiveToBack: state.sendActiveToBack,
+    isTextMode: state.isTextMode,
+    setIsTextMode: state.setIsTextMode,
+    activeMB: state.getMoodboardState(),
+    resizingImageId: state.resizingImageId,
+    setResizingImageId: state.setResizingImageId,
+  })))
 
   const canvasRef = useCanvasStore((state) => state.canvasRef)
 
@@ -107,7 +127,6 @@ function SubHeader() {
   const [customHeightInput, setCustomHeightInput] = useState("30")
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const activeMB = getMoodboardState()
   const canvasImages = activeMB?.canvasImages || []
   const canvasTexts = activeMB?.canvasTexts || []
 
@@ -199,10 +218,9 @@ function SubHeader() {
       return
     }
 
-    const targetCanvas =
-      canvasRef && "current" in canvasRef ? canvasRef.current : canvasRef
+    const targetCanvas = canvasRef?.current
 
-    if (targetCanvas && (targetCanvas as any).addImageToCanvas) {
+    if (targetCanvas) {
       try {
         toast.loading("Compressing image...", { id: "compress-toast" })
 
@@ -216,7 +234,7 @@ function SubHeader() {
           ? parseFloat(customHeightInput)
           : 30
 
-        ;(targetCanvas as any).addImageToCanvas({
+        targetCanvas.addImageToCanvas({
           src: compressedDataUrl,
           title: "Uploaded via Link",
           uploadedFromSubheader: true,
@@ -252,16 +270,15 @@ function SubHeader() {
       const compressedDataUrl = await getCompressedDataUrl(objectUrl)
       URL.revokeObjectURL(objectUrl) // Clean up memory
 
-      const targetCanvas =
-        canvasRef && "current" in canvasRef ? canvasRef.current : canvasRef
+      const targetCanvas = canvasRef?.current
 
-      if (targetCanvas && (targetCanvas as any).addImageToCanvas) {
+      if (targetCanvas) {
         const wVal = customWidthInput.trim() ? parseFloat(customWidthInput) : 30
         const hVal = customHeightInput.trim()
           ? parseFloat(customHeightInput)
           : 30
 
-        ;(targetCanvas as any).addImageToCanvas({
+        targetCanvas.addImageToCanvas({
           src: compressedDataUrl, // Pass the compressed Data URI directly
           title: file.name,
           uploadedFromSubheader: true,
@@ -301,7 +318,7 @@ function SubHeader() {
           onClick={() => {
             undo()
           }}
-          disabled={!canUndo()}
+          disabled={!canUndo}
           icon={Undo}
           label="Undo"
           title="Undo (⌘Z)"
@@ -310,7 +327,7 @@ function SubHeader() {
           onClick={() => {
             redo()
           }}
-          disabled={!canRedo()}
+          disabled={!canRedo}
           icon={Redo}
           label="Redo"
           title="Redo (⌘Y)"
@@ -340,15 +357,9 @@ function SubHeader() {
             {selectedSubheaderImage.uploadedFromSubheader && (
               <ToolbarButton
                 onClick={() => {
-                  const targetCanvas =
-                    canvasRef && "current" in canvasRef
-                      ? canvasRef.current
-                      : canvasRef
-                  if (
-                    targetCanvas &&
-                    (targetCanvas as any).handleRemoveBackground
-                  ) {
-                    ;(targetCanvas as any).handleRemoveBackground(
+                  const targetCanvas = canvasRef?.current
+                  if (targetCanvas) {
+                    targetCanvas.handleRemoveBackground(
                       selectedSubheaderImage.id,
                       selectedSubheaderImage.src
                     )
@@ -383,12 +394,9 @@ function SubHeader() {
             />
             <ToolbarButton
               onClick={() => {
-                const targetCanvas =
-                  canvasRef && "current" in canvasRef
-                    ? canvasRef.current
-                    : canvasRef
-                if (targetCanvas && (targetCanvas as any).startCrop) {
-                  ;(targetCanvas as any).startCrop(selectedSubheaderImage.id)
+                const targetCanvas = canvasRef?.current
+                if (targetCanvas) {
+                  targetCanvas.startCrop(selectedSubheaderImage.id)
                 } else {
                   toast.error("Crop handler not ready.")
                 }

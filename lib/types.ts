@@ -3,12 +3,6 @@ import React from "react"
 
 export type Mode = "auto" | "manual"
 
-export interface RequestBody {
-  imageUrl: string
-  mode?: Mode
-  padding?: number
-}
-
 export interface CanvasImageItem {
   id: string | number
   productId?: string
@@ -64,9 +58,11 @@ export interface MoodboardState {
   name: string
   region: string
   activeMoodboardId: string | null
-  allPillowData: any[] // Synced database inventory array
+  allPillowData: PillowItem[]
   selectedItemIds: (string | number)[]
   moodboards: Moodboard[]
+  histories: Record<string, Pick<Moodboard, "canvasImages" | "canvasTexts">[]>
+  historyIndexes: Record<string, number>
   isTextMode: boolean
 
   // Global Workspace Onboarding & Design Curation States
@@ -85,7 +81,7 @@ export interface MoodboardState {
   // Global Actions
   setRegion: (newRegion: string) => void
   setName: (newName: string) => void
-  setallPillowData: (data: any[]) => void
+  mergeCatalogProducts: (products: PillowItem[]) => void
   setIsTextMode: (active: boolean) => void
   setSelectedItemIds: (ids: (string | number)[]) => void
   addSelectedItem: (id: string | number) => void
@@ -125,6 +121,12 @@ export interface MoodboardState {
   setFilterMaterials: (materials: string[]) => void
   clearCatalogFilters: () => void
 
+  applyWishlistCanvas: (boardId: string, productIds: string[], images: CanvasImageItem[]) => boolean
+  moveCanvasItems: (positions: ReadonlyMap<string | number, DropPosition>, commit: boolean) => void
+  finishCanvasImageProcessing: (
+    boardId: string, image: CanvasImageItem, src?: string
+  ) => void
+
   // Element Mutators
   updateCanvasImage: (
     id: string | number,
@@ -153,16 +155,9 @@ export interface MoodboardState {
   resetMoodboard: () => void
 }
 
-export interface CustomCanvasElement extends HTMLCanvasElement {
-  handleRemoveBackground?: (
-    id: string | number,
-    originalSrc: string | ArrayBuffer
-  ) => Promise<any>
-}
-
 export interface CanvasState {
-  canvasRef: { current: CustomCanvasElement | null } | null
-  setCanvasRef: (ref: { current: CustomCanvasElement | null } | null) => void
+  canvasRef: React.RefObject<CanvasRefActions | null> | null
+  setCanvasRef: (ref: CanvasState["canvasRef"]) => void
 }
 
 export interface DropPosition {
@@ -186,6 +181,8 @@ export interface AddImagePayload {
 }
 
 export interface CanvasRefActions {
+  startCrop: (id: string | number) => void
+  importWishlist: (boardId: string, productIds: string[], products: PillowItem[]) => boolean
   addImageToCanvas: (item: AddImagePayload, dropPosition?: DropPosition) => void
   handleRemoveBackground: (id: string | number, src: string) => Promise<void>
 }
@@ -258,6 +255,7 @@ export interface PillowItem {
   id: string
   name: string
   image_url: string
+  thumbnail_url?: string
   transparent_image_url?: string
   pillow_url: string
   with_insert_id?: string
@@ -275,7 +273,7 @@ export function mapShopifyProductToPillowItem(product: any): PillowItem {
   const image =
     product.featuredImage?.url ||
     product.images?.nodes?.[0]?.url ||
-    "/placeholder.svg"
+    "/Placeholder.svg"
 
   const transparentImageUrl =
     product.transparentImage?.reference?.image?.url ||
@@ -346,6 +344,7 @@ export function mapShopifyProductToPillowItem(product: any): PillowItem {
     id: product.id,
     name: product.title,
     image_url: image,
+    thumbnail_url: product.featuredImage?.thumbnailUrl,
     transparent_image_url: transparentImageUrl,
     pillow_url: product.onlineStoreUrl || `/products/${product.handle}`,
     with_insert_id: withInsertVariant?.id,

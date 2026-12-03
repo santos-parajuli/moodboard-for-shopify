@@ -14,16 +14,14 @@ import useMoodboardStore from "@/lib/store/moodboardstore"
 import { PillowItem } from "@/lib/types"
 
 export function ProductFilter() {
-  const {
-    allPillowData,
-    filterPatterns,
-    filterColours,
-    filterMaterials,
-    setFilterPatterns,
-    setFilterColours,
-    setFilterMaterials,
-    clearCatalogFilters,
-  } = useMoodboardStore()
+  const allPillowData = useMoodboardStore((state) => state.allPillowData)
+  const filterPatterns = useMoodboardStore((state) => state.filterPatterns)
+  const filterColours = useMoodboardStore((state) => state.filterColours)
+  const filterMaterials = useMoodboardStore((state) => state.filterMaterials)
+  const setFilterPatterns = useMoodboardStore((state) => state.setFilterPatterns)
+  const setFilterColours = useMoodboardStore((state) => state.setFilterColours)
+  const setFilterMaterials = useMoodboardStore((state) => state.setFilterMaterials)
+  const clearCatalogFilters = useMoodboardStore((state) => state.clearCatalogFilters)
 
   // Calculate unique Patterns, Colours, and Fabric Materials from fetched Shopify inventory
   const { availablePatterns, availableColours, availableMaterials } =
