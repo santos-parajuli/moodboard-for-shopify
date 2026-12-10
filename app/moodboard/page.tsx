@@ -1,182 +1,263 @@
 "use client";
-
 import MainContent from "@/components/canvas/maincontent";
 import Header from "@/components/header/header";
 import SubHeader from "@/components/subheader/subheader";
 import { Button } from "@/components/ui/button";
 import { useRef, useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import type { CanvasImageItem, CanvasRefActions } from "@/lib/types";
+import type { CanvasImageItem, CanvasRefActions, Moodboard, PillowItem } from "@/lib/types";
 import { fetchShopifyProductsById } from "@/lib/shopify/client";
-import { normalizeShopifyProductId } from "@/lib/shopify/product-id";
+import { CANADIAN_ORIGINS, canvasIdentity, canvasMembership, projectKey, projectCategory, type ProjectProduct } from "@/lib/project-bridge";
 import useMoodboardStore from "@/lib/store/moodboardstore";
-
-const SHOPIFY_ORIGIN = "https://tli-cad-dev2026.myshopify.com";
-
-function getProductIds(images: CanvasImageItem[]) {
-  return [...new Set(
-    images.map((image) => normalizeShopifyProductId(image.productId)).filter(Boolean),
-  )].sort();
-}
-
-function HomeContent() {
+type Snapshot = {
+  type: "PROJECT_SNAPSHOT";
+  project: string;
+  reason: "ready" | "external" | "sync";
+  requestId?: string;
+  name: string;
+  products: ProjectProduct[];
+  board?: Moodboard | null;
+  errors?: string[];
+};
+function ProjectContent({ project, parentOrigin }: { project: string; parentOrigin: string }) {
   const canvasRef = useRef<CanvasRefActions>(null);
-  const retryImport = useRef<(() => void) | null>(null);
-  const [importFailure, setImportFailure] = useState<{ wishlistId: string; message: string } | null>(null);
-  const searchParams = useSearchParams();
-  const wishlistId = searchParams.get("wishlist_id");
-  const parentOrigin = searchParams.get("parent_origin");
-  const importError = parentOrigin !== SHOPIFY_ORIGIN
-    ? "Open this moodboard from Shopify Project Planner to load its products."
-    : importFailure?.wishlistId === wishlistId ? importFailure?.message : null;
-
+  const retryRef = useRef<(() => void) | null>(null);
+  const [message, setMessage] = useState("Connecting to Project Planner…");
+  const [projectName, setProjectName] = useState("Moodboard");
+  const [locked, setLocked] = useState(true);
+  const [canRetry, setCanRetry] = useState(false);
   useEffect(() => {
-    if (!wishlistId || parentOrigin !== SHOPIFY_ORIGIN) return;
-    const setImportError = (message: string | null) => {
-      setImportFailure(message ? { wishlistId, message } : null);
-    };
-    if (window.parent === window) {
-      const timer = setTimeout(() => {
-        setImportError("Open this moodboard from Shopify Project Planner to load its products.");
-      }, 0);
-      return () => clearTimeout(timer);
+    if (!CANADIAN_ORIGINS.has(parentOrigin) || window.parent === window || !/^[-a-zA-Z0-9_]{1,128}$/.test(project)) {
+      setMessage("Open this moodboard from the Canadian Tonic Living Project Planner.");
+      return;
     }
-
-    const boardId = useMoodboardStore.getState().activeMoodboardId;
+    const boardId = "project:" + project;
     const controller = new AbortController();
-    let processing = false;
     let initialized = false;
-    let lastProductIds: string[] | undefined;
-    let pendingResponse: ReturnType<typeof setTimeout>;
-    let lastSignature = "";
-
-    const reconcileWishlist = async (productIds: string[]) => {
-      if (processing || initialized || controller.signal.aborted) return;
-      processing = true;
-      setImportError(null);
-
+    let applying = false;
+    let blocked = false;
+    let pending = "";
+    let baseline = new Map<string, ProjectProduct>();
+    let remembered = new Map<string, CanvasImageItem[]>();
+    let work = Promise.resolve();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let responseTimer: ReturnType<typeof setTimeout> | undefined;
+    let saveTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastLayout = "";
+    const post = (type: string, data: Record<string, unknown> = {}) => {
+      if (!controller.signal.aborted) window.parent.postMessage({ type, project, ...data }, parentOrigin);
+    };
+    const board = () => useMoodboardStore.getState().moodboards.find(b => b.id === boardId);
+    const showError = (text: string) => {
+      blocked = true;
+      pending = "";
+      clearTimeout(responseTimer);
+      setLocked(true);
+      setCanRetry(true);
+      setMessage(text);
+    };
+    const wait = () => {
+      clearTimeout(responseTimer);
+      responseTimer = setTimeout(() => showError("Project Planner did not respond. Retry to reload the current wishlist."), 60000);
+    };
+    const request = () => {
+      blocked = false;
+      pending = "";
+      setCanRetry(false);
+      setLocked(true);
+      setMessage("Loading project…");
+      post("PROJECT_READY");
+      wait();
+    };
+    retryRef.current = request;
+    const remember = (b: Moodboard) => {
+      const next = new Map<string, CanvasImageItem[]>();
+      for (const image of b.canvasImages) {
+        const identity = canvasIdentity(image);
+        if (!identity) continue;
+        const key = projectKey(identity.productId, identity.variantId);
+        next.set(key, [...(next.get(key) || []), image]);
+      }
+      remembered = next;
+    };
+    const save = () => {
+      clearTimeout(saveTimer);
+      const b = board();
+      if (!b || !initialized || applying || pending || blocked) return;
+      // The original product source remains usable if background processing was interrupted.
+      const layout = { ...b, canvasImages: b.canvasImages.map(i => ({ ...i, isProcessing: false })) };
       try {
-        const state = useMoodboardStore.getState();
-        const catalog = new Map(state.allPillowData.map((product) => [product.id, product]));
-        const missingIds = productIds.filter((id) => !catalog.has(`gid://shopify/Product/${id}`));
-        const fetched = await fetchShopifyProductsById(missingIds, controller.signal);
-        if (controller.signal.aborted) return;
-
-        for (const product of fetched) catalog.set(product.id, product);
-        state.mergeCatalogProducts(fetched);
-        const products = productIds.map((id) => catalog.get(`gid://shopify/Product/${id}`))
-          .filter((product) => product !== undefined);
-        if (products.length !== productIds.length) {
-          setImportError("Some Project Planner products are unavailable. Check the list in Shopify, then retry.");
-          return;
-        }
-
-        if (!boardId || !canvasRef.current?.importWishlist(boardId, productIds, products)) {
-          setImportError("The original moodboard is unavailable. Reopen it from Project Planner.");
-          return;
-        }
-
-        lastSignature = [...productIds].sort().join(",");
-        initialized = true;
-        window.parent.postMessage({ type: "MOODBOARD_INITIALIZED", wishlistId }, SHOPIFY_ORIGIN);
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          console.error("Project Planner import failed:", error);
-          setImportError("Could not load products from Shopify. Try again.");
-        }
-      } finally {
-        processing = false;
+        const signature = JSON.stringify(layout);
+        if (signature === lastLayout) return;
+        lastLayout = signature;
+        post("PROJECT_SAVE", { board: layout });
+      } catch {
+        setMessage("This layout contains data that could not be saved.");
       }
     };
-
-    const requestWishlist = () => {
-      clearTimeout(pendingResponse);
-      window.parent.postMessage({ type: "MOODBOARD_READY", wishlistId }, SHOPIFY_ORIGIN);
-      pendingResponse = setTimeout(() => {
-        setImportError("Project Planner did not respond. Try again.");
-      }, 10_000);
-    };
-
-    const handleMessage = (event: MessageEvent) => {
-      if (event.origin !== SHOPIFY_ORIGIN || event.source !== window.parent) return;
-      const message = event.data;
-      if (message?.type !== "MOODBOARD_WISHLIST_PRODUCTS" ||
-          String(message.wishlistId) !== wishlistId ||
-          !Array.isArray(message.productIds)) return;
-
-      const normalizedIds = message.productIds.map(normalizeShopifyProductId);
-      clearTimeout(pendingResponse);
-      if (normalizedIds.some((id: string) => !id)) {
-        if (!processing && !initialized) setImportError("Project Planner sent an invalid product list. Try again.");
+    const flush = () => {
+      clearTimeout(timer);
+      if (!initialized || applying || pending || blocked || controller.signal.aborted) return;
+      const b = board();
+      if (!b) return;
+      const membership = canvasMembership(b.canvasImages);
+      const add = [...membership].filter(([k]) => !baseline.has(k)).map(([, v]) => v);
+      const remove = [...baseline].filter(([k]) => !membership.has(k)).map(([, v]) => ({ productId: v.productId, variantId: v.variantId }));
+      if (!add.length && !remove.length) {
+        remember(b);
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(save, 180);
         return;
       }
-      lastProductIds = [...new Set<string>(normalizedIds)];
-      void reconcileWishlist(lastProductIds);
+      pending = crypto.randomUUID();
+      setLocked(true);
+      setMessage("Synchronizing wishlist…");
+      post("PROJECT_SYNC", { requestId: pending, add, remove });
+      wait();
     };
-
-    const unsubscribe = useMoodboardStore.subscribe((state, previous) => {
-      if (!initialized || state.moodboards === previous.moodboards) return;
-      const images = state.moodboards.find((board) => board.id === boardId)?.canvasImages;
-      const previousImages = previous.moodboards.find((board) => board.id === boardId)?.canvasImages;
-      if (!images || images === previousImages ||
-          (images.length === previousImages?.length &&
-           images.every((image, index) => image.productId === previousImages[index].productId))) return;
-
-      const productIds = getProductIds(images);
-      const signature = productIds.join(",");
-      if (signature === lastSignature) return;
-
-      lastSignature = signature;
-      window.parent.postMessage(
-        { type: "MOODBOARD_CANVAS_CHANGED", wishlistId, initialized: true, productIds },
-        SHOPIFY_ORIGIN,
-      );
-    });
-
-    retryImport.current = () => {
-      if (lastProductIds) void reconcileWishlist(lastProductIds);
-      else {
-        setImportError(null);
-        requestWishlist();
+    const hydrate = async (products: ProjectProduct[]) => {
+      const state = useMoodboardStore.getState();
+      const catalog = new Map(state.allPillowData.map(p => [p.id, p]));
+      const ids = [...new Set(products.map(p => p.productId))].filter(id => !catalog.has("gid://shopify/Product/" + id));
+      if (ids.length) {
+        try {
+          const fetched = await fetchShopifyProductsById(ids, controller.signal);
+          for (const p of fetched) catalog.set(p.id, p);
+        } catch (error) {
+          if (!controller.signal.aborted) console.warn("Optional catalog enrichment failed:", error);
+        }
+      }
+      const prepared = products.map(p => {
+        const existing = catalog.get("gid://shopify/Product/" + p.productId);
+        return { ...p, image: p.image || existing?.image_url || "", transparentImageUrl: existing?.transparent_image_url };
+      });
+      const gallery: PillowItem[] = [];
+      const seen = new Set<string>();
+      for (const p of prepared) {
+        if (seen.has(p.productId)) continue;
+        seen.add(p.productId);
+        const gid = "gid://shopify/Product/" + p.productId;
+        const existing = catalog.get(gid);
+        gallery.push({
+          ...existing,
+          id: gid, name: p.title, image_url: p.image || existing?.image_url || "/Placeholder.svg",
+          transparent_image_url: p.transparentImageUrl, pillow_url: p.url || existing?.pillow_url || "",
+          with_insert_id: existing?.with_insert_id || (p.variantId ? "gid://shopify/ProductVariant/" + p.variantId : undefined),
+          cover_only_id: existing?.cover_only_id, is_online: existing?.is_online ?? true,
+          category: p.productType ? projectCategory(p) : existing?.category || projectCategory(p),
+        });
+      }
+      return { prepared, gallery };
+    };
+    const apply = async (snapshot: Snapshot) => {
+      if (controller.signal.aborted) return;
+      if (snapshot.reason === "sync" && snapshot.requestId !== pending) return;
+      if (snapshot.reason === "external") {
+        if (pending || blocked) return;
+        flush();
+        if (pending) return;
+      }
+      applying = true;
+      clearTimeout(responseTimer);
+      clearTimeout(timer);
+      clearTimeout(saveTimer);
+      setLocked(true);
+      setCanRetry(false);
+      try {
+        const { prepared, gallery } = await hydrate(snapshot.products);
+        if (controller.signal.aborted) return;
+        const state = useMoodboardStore.getState();
+        if (!initialized) {
+          const saved = snapshot.board?.id === boardId ? snapshot.board : null;
+          const restored: Moodboard = saved ? { ...saved, name: snapshot.name, canvasImages: saved.canvasImages.map(i => ({ ...i, isProcessing: false })) } : {
+            id: boardId, name: snapshot.name, canvasImages: [], canvasTexts: [], selectedGalleryItems: [], selectedComboboxItem: "",
+          };
+          state.setLoadedMoodboards([restored], boardId);
+          remember(restored);
+        }
+        const current = board();
+        if (!current) throw new Error("The project canvas is unavailable.");
+        const incoming = new Set(prepared.map(p => projectKey(p.productId, p.variantId)));
+        const existing = canvasMembership(current.canvasImages);
+        const restore = [...incoming].filter(k => !existing.has(k)).flatMap(k => remembered.get(k) || []);
+        if (restore.length) state.setMoodboardState({ canvasImages: [...current.canvasImages, ...restore] });
+        state.mergeCatalogProducts(gallery);
+        state.setFavoritePillows(gallery.map(p => p.id));
+        state.setMoodboardState({ name: snapshot.name, selectedGalleryItems: gallery.map(p => p.id) });
+        if (!canvasRef.current?.importWishlist(boardId, prepared)) throw new Error("The canvas could not import all saved products. Retry.");
+        baseline = new Map(prepared.map(p => [projectKey(p.productId, p.variantId), p]));
+        pending = "";
+        initialized = true;
+        blocked = false;
+        const updated = board();
+        if (updated) remember(updated);
+        setProjectName(snapshot.name);
+        setMessage(snapshot.errors?.length ? snapshot.errors.join(" ") : prepared.length + " saved product(s) · changes sync with Project Planner");
+        setLocked(false);
+        setCanRetry(false);
+      } catch (error) {
+        if (!controller.signal.aborted) showError(error instanceof Error ? error.message : "Unable to import project.");
+      } finally {
+        applying = false;
+        if (!blocked) save();
       }
     };
-    window.addEventListener("message", handleMessage);
-    requestWishlist();
-
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== parentOrigin || event.source !== window.parent || event.data?.project !== project) return;
+      const m = event.data;
+      if (m.type === "PROJECT_SNAPSHOT" && Array.isArray(m.products)) {
+        work = work.then(() => apply(m as Snapshot)).catch(error => showError(String(error)));
+      } else if (m.type === "PROJECT_ERROR") {
+        showError(String(m.message || "Project Planner could not complete the request."));
+      } else if (m.type === "PROJECT_SAVE_ERROR") {
+        lastLayout = "";
+        setMessage(String(m.message || "Layout storage is unavailable."));
+      }
+    };
+    const unsubscribe = useMoodboardStore.subscribe((state, previous) => {
+      if (!initialized || applying || blocked || controller.signal.aborted) return;
+      const current = state.moodboards.find(b => b.id === boardId);
+      const before = previous.moodboards.find(b => b.id === boardId);
+      if (!current || current === before) return;
+      clearTimeout(timer);
+      timer = setTimeout(flush, 80);
+    });
+    const pagehide = () => { flush(); save(); };
+    window.addEventListener("message", onMessage);
+    window.addEventListener("pagehide", pagehide);
+    request();
     return () => {
       controller.abort();
-      clearTimeout(pendingResponse);
-      window.removeEventListener("message", handleMessage);
+      clearTimeout(timer);
+      clearTimeout(responseTimer);
+      clearTimeout(saveTimer);
+      window.removeEventListener("message", onMessage);
+      window.removeEventListener("pagehide", pagehide);
       unsubscribe();
-      retryImport.current = null;
+      retryRef.current = null;
     };
-  }, [wishlistId, parentOrigin]);
-
+  }, [project, parentOrigin]);
   return (
-    <div className="flex h-screen w-screen flex-col">
-      {!wishlistId && <Header />}
-      {wishlistId && importError && (
-        <div role="alert" className="flex items-center gap-3 bg-muted px-4 py-2 text-sm">
-          {importError}
-          {parentOrigin === SHOPIFY_ORIGIN && (
-            <Button variant="outline" size="sm" onClick={() => retryImport.current?.()}>Retry</Button>
-          )}
-        </div>
-      )}
-      <SubHeader />
-      <MainContent ref={canvasRef} />
+    <div className="flex h-screen w-screen flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b bg-white px-4 py-2 text-sm">
+        <div><strong>{projectName}</strong><p role="status" className="text-xs text-muted-foreground">{message}</p></div>
+        {canRetry && <Button variant="outline" size="sm" onClick={() => retryRef.current?.()}>Reload project</Button>}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col" inert={locked} aria-busy={locked}>
+        <SubHeader />
+        <MainContent ref={canvasRef} />
+      </div>
     </div>
   );
 }
-
+function HomeContent() {
+  const params = useSearchParams();
+  const project = params.get("project") || params.get("wishlist_id");
+  const parentOrigin = params.get("parent_origin") || "";
+  const canvasRef = useRef<CanvasRefActions>(null);
+  if (project) return <ProjectContent key={project + "|" + parentOrigin} project={project} parentOrigin={parentOrigin} />;
+  return <div className="flex h-screen w-screen flex-col"><Header /><SubHeader /><MainContent ref={canvasRef} /></div>;
+}
 export default function Page() {
-  return (
-    <Suspense fallback={
-      <div className="flex h-screen w-screen items-center justify-center text-sm text-muted-foreground">
-        Loading…
-      </div>
-    }>
-      <HomeContent />
-    </Suspense>
-  );
+  return <Suspense fallback={<div className="flex h-screen w-screen items-center justify-center text-sm text-muted-foreground">Loading…</div>}><HomeContent /></Suspense>;
 }
