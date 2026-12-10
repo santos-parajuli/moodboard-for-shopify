@@ -23,7 +23,6 @@ function ProjectContent({ project, parentOrigin }: { project: string; parentOrig
   const canvasRef = useRef<CanvasRefActions>(null);
   const retryRef = useRef<(() => void) | null>(null);
   const [message, setMessage] = useState("Connecting to Project Planner…");
-  const [projectName, setProjectName] = useState("Moodboard");
   const [locked, setLocked] = useState(true);
   const [canRetry, setCanRetry] = useState(false);
   useEffect(() => {
@@ -191,8 +190,7 @@ function ProjectContent({ project, parentOrigin }: { project: string; parentOrig
         blocked = false;
         const updated = board();
         if (updated) remember(updated);
-        setProjectName(snapshot.name);
-        setMessage(snapshot.errors?.length ? snapshot.errors.join(" ") : prepared.length + " saved product(s) · changes sync with Project Planner");
+        setMessage(snapshot.errors?.length ? snapshot.errors.join(" ") : "");
         setLocked(false);
         setCanRetry(false);
       } catch (error) {
@@ -239,10 +237,12 @@ function ProjectContent({ project, parentOrigin }: { project: string; parentOrig
   }, [project, parentOrigin]);
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b bg-white px-4 py-2 text-sm">
-        <div><strong>{projectName}</strong><p role="status" className="text-xs text-muted-foreground">{message}</p></div>
-        {canRetry && <Button variant="outline" size="sm" onClick={() => retryRef.current?.()}>Reload project</Button>}
-      </div>
+      {(message || canRetry) && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b bg-white px-4 py-2 text-sm" role={canRetry || !locked ? "alert" : "status"}>
+          {message && <p className="text-xs text-muted-foreground">{message}</p>}
+          {canRetry && <Button variant="outline" size="sm" onClick={() => retryRef.current?.()}>Reload project</Button>}
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col" inert={locked} aria-busy={locked}>
         <SubHeader />
         <MainContent ref={canvasRef} />
