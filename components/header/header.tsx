@@ -1,12 +1,17 @@
 "use client";
 import { Badge } from "../ui/badge";
 import useMoodboardStore from "@/lib/store/moodboardstore";
-import DownloadButton from "./downloadbutton";
+import { useSyncExternalStore } from "react";
 import Settings from "./settings";
 import Image from "next/image";
 
+const subscribe = () => () => {};
+const isStandalone = () => window.self === window.top;
+const serverSnapshot = () => false;
 const Header = () => {
   const region = useMoodboardStore((state) => state.region);
+  const standalone = useSyncExternalStore(subscribe, isStandalone, serverSnapshot);
+  if (!standalone) return null;
 
   return (
     <div id="header" className="border-b p-5">
@@ -35,7 +40,6 @@ const Header = () => {
         </div>
         <div className="flex items-center gap-4">
           <Settings />
-          <DownloadButton />
         </div>
       </div>
     </div>

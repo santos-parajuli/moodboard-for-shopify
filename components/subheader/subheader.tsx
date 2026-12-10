@@ -3,6 +3,7 @@
 import React, { useState, useRef, useCallback } from "react"
 import { PillowSelector } from "../pillowselector"
 import { ProductFilter } from "../productfilter"
+import DownloadButton from "../header/downloadbutton"
 import { useShallow } from "zustand/react/shallow"
 import useMoodboardStore from "@/lib/store/moodboardstore"
 import useCanvasStore from "@/lib/store/canvasStore"
@@ -465,6 +466,7 @@ function SubHeader() {
           destructive
           title="Delete selected (⌫)"
         />
+        <DownloadButton />
       </div>
 
       {/* Add Custom Image Dialog */}

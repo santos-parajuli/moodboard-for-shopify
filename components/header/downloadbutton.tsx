@@ -3,7 +3,7 @@
 import React, { useState } from "react"
 import type { jsPDF as PdfDocument } from "jspdf"
 import { toast } from "sonner"
-import { Button } from "@/components/ui/button"
+import { Download } from "lucide-react"
 import useMoodboardStore from "@/lib/store/moodboardstore"
 import {
   CanvasImageItem,
@@ -526,13 +526,10 @@ const DownloadButton = () => {
   }
 
   return (
-    <Button
-      className="bg-primary text-primary-foreground hover:bg-primary/90"
-      onClick={handleDownload}
-      disabled={isDownloading}
-    >
-      {isDownloading ? "Downloading..." : "Download"}
-    </Button>
+    <button type="button" className="flex min-w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md px-2.5 py-1 text-gray-500 hover:bg-gray-100 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-30" onClick={handleDownload} disabled={isDownloading} title="Download moodboard PDF" aria-label={isDownloading ? "Downloading moodboard" : "Download moodboard PDF"}>
+      <Download className="h-4 w-4" />
+      <span className="text-[10px] leading-none font-medium select-none">{isDownloading ? "Saving…" : "Download"}</span>
+    </button>
   )
 }
 
