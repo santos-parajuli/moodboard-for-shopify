@@ -10,6 +10,7 @@ import {
 } from "react"
 import useMoodboardStore from "@/lib/store/moodboardstore"
 import { normalizeShopifyProductId } from "@/lib/shopify/product-id"
+import { canvasIdentity, projectKey, normalizeVariantId, projectCategory, type ProjectProduct } from "@/lib/project-bridge"
 import useCanvasStore from "@/lib/store/canvasStore"
 import DraggableImage from "./draggableimage"
 import DraggableText from "./draggabletext"
@@ -237,7 +238,10 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
     const boardId = useMoodboardStore.getState().activeMoodboardId
     const image = createCanvasImage(item)
     if (!boardId || !image) return
-
+    if (boardId.startsWith("project:") && normalizeShopifyProductId(image.productId)) {
+      const existing = useMoodboardStore.getState().getMoodboardState()?.canvasImages.find(i => normalizeShopifyProductId(i.productId) === normalizeShopifyProductId(image.productId))
+      image.projectVariantId = existing ? canvasIdentity(existing)?.variantId ?? "" : normalizeVariantId(item.withInsertID || item.withoutInsertID)
+    }
     const rect = canvasRef.current?.getBoundingClientRect()
     if (rect) {
       image.x = dropPosition ? dropPosition.x - rect.left - image.currentWidth / 2 : rect.width - image.currentWidth - 50
@@ -249,46 +253,88 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
     if (image.isProcessing) void prepareCanvasImages(boardId, [image])
   }
 
-  const importWishlist = (boardId: string, productIds: string[], products: PillowItem[]) => {
+  const importWishlist = (boardId: string, products: ProjectProduct[]) => {
     const state = useMoodboardStore.getState()
     const board = state.getMoodboardState()
     const element = canvasRef.current
     if (board?.id !== boardId || !element) return false
-
-    const existing = new Set(board.canvasImages.map((image) => normalizeShopifyProductId(image.productId)))
+    const wanted = new Set(products.map(p => projectKey(p.productId, p.variantId)))
+    const retained = board.canvasImages.filter(image => {
+      const identity = canvasIdentity(image)
+      return !identity || wanted.has(projectKey(identity.productId, identity.variantId))
+    })
+    const existing = new Set(retained.flatMap(image => {
+      const identity = canvasIdentity(image)
+      return identity ? [projectKey(identity.productId, identity.variantId)] : []
+    }))
+    const missing = products.filter(p => !existing.has(projectKey(p.productId, p.variantId)))
     const images: CanvasImageItem[] = []
-    const gap = 24
-    const maxWidth = Math.max(element.clientWidth - gap, gap)
-    let x = gap
-    let y = gap
-    let rowHeight = 0
-
-    for (const product of products) {
-      if (existing.has(normalizeShopifyProductId(product.id))) continue;
+    const gap = 12
+    const width = Math.max(120, element.clientWidth - 4)
+    const height = Math.max(120, element.clientHeight - 4)
+    const initial = retained.length === 0 && board.canvasTexts.length === 0
+    let columns = 1
+    let best = 0
+    for (let c = 1; c <= missing.length; c++) {
+      const r = Math.ceil(missing.length / c)
+      const size = Math.min((width - gap * (c + 1)) / c, (height - gap * (r + 1)) / r)
+      if (size > best) { best = size; columns = c }
+    }
+    const cell = Math.max(28, Math.min(240, best || 160))
+    const occupied = [
+      ...retained.map(i => ({ x: i.x, y: i.y, w: i.currentWidth, h: i.currentHeight })),
+      ...board.canvasTexts.map(t => ({ x: t.x, y: t.y, w: Math.max(40, t.text.length * t.fontSize * .65), h: t.fontSize * 1.5 })),
+    ]
+    const free = (x: number, y: number, w: number, h: number) => !occupied.some(o =>
+      x < o.x + o.w + gap && x + w + gap > o.x && y < o.y + o.h + gap && y + h + gap > o.y)
+    for (let index = 0; index < missing.length; index++) {
+      const product = missing[index]
       const image = createCanvasImage({
-        productId: product.id,
-        image: product.image_url,
-        transparentImageUrl: product.transparent_image_url,
-        title: product.name,
-        url: product.pillow_url,
-        withInsertID: product.with_insert_id,
-        withoutInsertID: product.cover_only_id,
+        productId: "gid://shopify/Product/" + product.productId,
+        image: product.image || "/Placeholder.svg",
+        transparentImageUrl: product.transparentImageUrl,
+        title: product.title,
+        url: product.url,
+        withInsertID: product.variantId || undefined,
       })
       if (!image) return false
-      if (x > gap && x + image.currentWidth > maxWidth) {
-        x = gap
-        y += rowHeight + gap
-        rowHeight = 0
+      image.projectVariantId = product.variantId
+      image.projectQuantity = product.quantity
+      image.isProcessing = Boolean(product.transparentImageUrl) || (projectCategory(product) === "pillow" && Boolean(product.image))
+      const size = initial ? cell : Math.max(48, Math.min(180, width - 2 * gap))
+      const scale = size / Math.max(image.currentWidth, image.currentHeight, 1)
+      image.currentWidth *= scale
+      image.currentHeight *= scale
+      image.baseWidth = image.currentWidth
+      image.baseHeight = image.currentHeight
+      if (initial) {
+        image.x = gap + (index % columns) * (cell + gap) + (cell - image.currentWidth) / 2
+        image.y = gap + Math.floor(index / columns) * (cell + gap) + (cell - image.currentHeight) / 2
+      } else {
+        let placed = false
+        for (let y = gap; y + image.currentHeight + gap <= height && !placed; y += 12) {
+          for (let x = gap; x + image.currentWidth + gap <= width; x += 12) {
+            if (free(x, y, image.currentWidth, image.currentHeight)) { image.x = x; image.y = y; placed = true; break }
+          }
+        }
+        if (!placed) {
+          image.x = gap
+          image.y = Math.max(gap, ...occupied.map(o => o.y + o.h + gap))
+        }
       }
-      image.x = x
-      image.y = y
-      x += image.currentWidth + gap
-      rowHeight = Math.max(rowHeight, image.currentHeight)
+      occupied.push({ x: image.x, y: image.y, w: image.currentWidth, h: image.currentHeight })
       images.push(image)
     }
-
-    if (!state.applyWishlistCanvas(boardId, productIds, images)) return false
-    void prepareCanvasImages(boardId, images)
+    const byKey = new Map(products.map(p => [projectKey(p.productId, p.variantId), p]))
+    const next = retained.map(image => {
+      const identity = canvasIdentity(image)
+      const product = identity && byKey.get(projectKey(identity.productId, identity.variantId))
+      return product && (image.projectQuantity !== product.quantity || image.pillowUrl !== product.url) ? { ...image, projectQuantity: product.quantity, pillowUrl: product.url || image.pillowUrl } : image
+    })
+    if (images.length || next.length !== board.canvasImages.length || next.some((i, index) => i !== board.canvasImages[index])) {
+      state.setMoodboardState({ canvasImages: [...next, ...images] })
+    }
+    void prepareCanvasImages(boardId, images.filter(i => i.isProcessing))
     return true
   }
 
@@ -955,7 +1001,7 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
         ref={canvasRef}
         id="canvasDiv"
         className="relative h-full grow overflow-hidden rounded-lg border-2 border-dashed border-gray-400"
-        style={{ cursor: isTextMode ? "text" : "default" }}
+        style={{ cursor: isTextMode ? "text" : "default", ...(activeMoodboard?.id.startsWith("project:") ? { minWidth: Math.max(0, ...canvasImages.map(i => i.x + i.currentWidth + 16)), minHeight: Math.max(0, ...canvasImages.map(i => i.y + i.currentHeight + 16), ...canvasTexts.map(t => t.y + t.fontSize * 2 + 16)), flexShrink: 0 } : {}) }}
         onDrop={handleImageDrop}
         onDragOver={(e) => e.preventDefault()}
         onClick={handleCanvasClick}

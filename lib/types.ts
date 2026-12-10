@@ -1,5 +1,6 @@
 import { DraggableData } from "react-draggable"
 import React from "react"
+import type { ProjectProduct } from "@/lib/project-bridge"
 
 export type Mode = "auto" | "manual"
 
@@ -182,7 +183,7 @@ export interface AddImagePayload {
 
 export interface CanvasRefActions {
   startCrop: (id: string | number) => void
-  importWishlist: (boardId: string, productIds: string[], products: PillowItem[]) => boolean
+  importWishlist: (boardId: string, products: ProjectProduct[]) => boolean
   addImageToCanvas: (item: AddImagePayload, dropPosition?: DropPosition) => void
   handleRemoveBackground: (id: string | number, src: string) => Promise<void>
 }
