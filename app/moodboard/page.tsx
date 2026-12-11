@@ -43,6 +43,8 @@ function ProjectContent({ project, parentOrigin }: { project: string; parentOrig
     let responseTimer: ReturnType<typeof setTimeout> | undefined;
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
     let lastLayout = "";
+    let renderFrame = 0;
+    let renderAnnounced = false;
     const post = (type: string, data: Record<string, unknown> = {}) => {
       if (!controller.signal.aborted) window.parent.postMessage({ type, project, ...data }, parentOrigin);
     };
@@ -54,6 +56,10 @@ function ProjectContent({ project, parentOrigin }: { project: string; parentOrig
       setLocked(true);
       setCanRetry(true);
       setMessage(text);
+      if (!renderAnnounced) {
+        cancelAnimationFrame(renderFrame);
+        post("PROJECT_RENDER_ERROR", { message: text });
+      }
     };
     const wait = () => {
       clearTimeout(responseTimer);
@@ -193,6 +199,16 @@ function ProjectContent({ project, parentOrigin }: { project: string; parentOrig
         setMessage(snapshot.errors?.length ? snapshot.errors.join(" ") : "");
         setLocked(false);
         setCanRetry(false);
+        if (!renderAnnounced) {
+          cancelAnimationFrame(renderFrame);
+          renderFrame = requestAnimationFrame(() => {
+            renderFrame = requestAnimationFrame(() => {
+              if (controller.signal.aborted || blocked) return;
+              renderAnnounced = true;
+              post("PROJECT_RENDERED");
+            });
+          });
+        }
       } catch (error) {
         if (!controller.signal.aborted) showError(error instanceof Error ? error.message : "Unable to import project.");
       } finally {
@@ -226,6 +242,7 @@ function ProjectContent({ project, parentOrigin }: { project: string; parentOrig
     request();
     return () => {
       controller.abort();
+      cancelAnimationFrame(renderFrame);
       clearTimeout(timer);
       clearTimeout(responseTimer);
       clearTimeout(saveTimer);
