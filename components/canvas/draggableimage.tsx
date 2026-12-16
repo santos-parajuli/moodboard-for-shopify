@@ -71,8 +71,8 @@ function DraggableImageComponent({
   }
 
   // PIXELS_PER_UNIT = 10 (10px = 1 inch)
-  const currentInchesWidth = Math.round((liveWidth ?? img.currentWidth) / 10)
-  const currentInchesHeight = Math.round((liveHeight ?? img.currentHeight) / 10)
+  const currentInchesWidth = Math.round((liveWidth ?? img.currentWidth) * 10) / 100
+  const currentInchesHeight = Math.round((liveHeight ?? img.currentHeight) * 10) / 100
   // Height x Length formatting
   const displayLabel = `${currentInchesHeight}" × ${currentInchesWidth}"`
   const displayBadgeLabel = `${currentInchesHeight}"×${currentInchesWidth}"`

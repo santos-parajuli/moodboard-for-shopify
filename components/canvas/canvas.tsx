@@ -45,17 +45,26 @@ const PIXELS_PER_UNIT = 10
 const EMPTY_IMAGES: CanvasImageItem[] = []
 const EMPTY_TEXTS: CanvasTextItem[] = []
 
-function createCanvasImage(item: AddImagePayload): CanvasImageItem | undefined {
+function productDimensions(label: string) {
+  const size = label.match(/(?<![\d./])(\d+(?:\.\d+)?)\s*["″”]?\s*[x×]\s*(\d+(?:\.\d+)?)(?![\d./])/i)
+  if (!size) return
+  const first = Number(size[1])
+  const second = Number(size[2])
+  if (!Number.isFinite(first) || !Number.isFinite(second) || first <= 0 || second <= 0) return
+  return { width: Math.max(first, second), height: Math.min(first, second) }
+}
+
+function createCanvasImage(item: AddImagePayload, variantTitle = ""): CanvasImageItem | undefined {
   const transparentUrl = item.transparentImageUrl
   const source = transparentUrl || item.image || item.src
   if (!source) return
 
   const src = source.startsWith("//") ? "https:" + source : source
-  const size = (item.title || item.alt || "").match(/(\d+)\s*x\s*(\d+)/i)
-  const defaultSize = item.uploadedFromSubheader ? 30 * PIXELS_PER_UNIT : DEFAULT_INITIAL_CANVAS_IMAGE_SIZE
+  const dimensions = productDimensions(item.title || item.alt || "") ?? productDimensions(variantTitle)
+  const defaultSize = item.uploadedFromSubheader ? 30 : DEFAULT_INITIAL_CANVAS_IMAGE_SIZE / PIXELS_PER_UNIT
   const hasCustomSize = item.customWidth && item.customHeight
-  const width = hasCustomSize ? Number(item.customWidth) * PIXELS_PER_UNIT : size ? Number(size[2]) * PIXELS_PER_UNIT : defaultSize
-  const height = hasCustomSize ? Number(item.customHeight) * PIXELS_PER_UNIT : size ? Number(size[1]) * PIXELS_PER_UNIT : defaultSize
+  const width = (hasCustomSize ? Number(item.customWidth) : dimensions?.width ?? defaultSize) * PIXELS_PER_UNIT
+  const height = (hasCustomSize ? Number(item.customHeight) : dimensions?.height ?? defaultSize) * PIXELS_PER_UNIT
 
   return {
     id: crypto.randomUUID?.() ?? `image-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -270,25 +279,20 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
     const missing = products.filter(p => !existing.has(projectKey(p.productId, p.variantId)))
     const images: CanvasImageItem[] = []
     const gap = 12
-    const width = Math.max(120, element.clientWidth - 4)
-    const height = Math.max(120, element.clientHeight - 4)
+    const viewport = element.parentElement ?? element
+    const width = Math.max(120, viewport.clientWidth - 4)
+    const height = Math.max(120, viewport.clientHeight - 4)
     const initial = retained.length === 0 && board.canvasTexts.length === 0
-    let columns = 1
-    let best = 0
-    for (let c = 1; c <= missing.length; c++) {
-      const r = Math.ceil(missing.length / c)
-      const size = Math.min((width - gap * (c + 1)) / c, (height - gap * (r + 1)) / r)
-      if (size > best) { best = size; columns = c }
-    }
-    const cell = Math.max(28, Math.min(240, best || 160))
+    let rowX = gap
+    let rowY = gap
+    let rowHeight = 0
     const occupied = [
       ...retained.map(i => ({ x: i.x, y: i.y, w: i.currentWidth, h: i.currentHeight })),
       ...board.canvasTexts.map(t => ({ x: t.x, y: t.y, w: Math.max(40, t.text.length * t.fontSize * .65), h: t.fontSize * 1.5 })),
     ]
     const free = (x: number, y: number, w: number, h: number) => !occupied.some(o =>
       x < o.x + o.w + gap && x + w + gap > o.x && y < o.y + o.h + gap && y + h + gap > o.y)
-    for (let index = 0; index < missing.length; index++) {
-      const product = missing[index]
+    for (const product of missing) {
       const image = createCanvasImage({
         productId: "gid://shopify/Product/" + product.productId,
         image: product.image || "/Placeholder.svg",
@@ -296,20 +300,21 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
         title: product.title,
         url: product.url,
         withInsertID: product.variantId || undefined,
-      })
+      }, product.variantTitle)
       if (!image) return false
       image.projectVariantId = product.variantId
       image.projectQuantity = product.quantity
       image.isProcessing = Boolean(product.transparentImageUrl) || (projectCategory(product) === "pillow" && Boolean(product.image))
-      const size = initial ? cell : Math.max(48, Math.min(180, width - 2 * gap))
-      const scale = size / Math.max(image.currentWidth, image.currentHeight, 1)
-      image.currentWidth *= scale
-      image.currentHeight *= scale
-      image.baseWidth = image.currentWidth
-      image.baseHeight = image.currentHeight
       if (initial) {
-        image.x = gap + (index % columns) * (cell + gap) + (cell - image.currentWidth) / 2
-        image.y = gap + Math.floor(index / columns) * (cell + gap) + (cell - image.currentHeight) / 2
+        if (rowX > gap && rowX + image.currentWidth + gap > width) {
+          rowX = gap
+          rowY += rowHeight + gap
+          rowHeight = 0
+        }
+        image.x = rowX
+        image.y = rowY
+        rowX += image.currentWidth + gap
+        rowHeight = Math.max(rowHeight, image.currentHeight)
       } else {
         let placed = false
         for (let y = gap; y + image.currentHeight + gap <= height && !placed; y += 12) {
