@@ -1,6 +1,18 @@
 import type { CanvasImageItem } from "@/lib/types";
 import { normalizeShopifyProductId } from "@/lib/shopify/product-id";
-export const CANADIAN_ORIGINS = new Set(["https://www.tonicliving.ca", "https://tonicliving.ca"]);
+function httpOrigin(value: string): string {
+  try {
+    const url = new URL(value);
+    if ((url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password) {
+      return url.origin;
+    }
+  } catch {}
+  return "";
+}
+export function resolveProjectParentOrigin(embedded: boolean, requestedOrigin: string, referrer: string): string {
+  if (!embedded) return "";
+  return httpOrigin(referrer) || httpOrigin(requestedOrigin);
+}
 export type ProjectProduct = {
   productId: string;
   variantId: string;

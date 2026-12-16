@@ -3,11 +3,11 @@ import MainContent from "@/components/canvas/maincontent";
 import Header from "@/components/header/header";
 import SubHeader from "@/components/subheader/subheader";
 import { Button } from "@/components/ui/button";
-import { useRef, useEffect, useState, Suspense } from "react";
+import { useRef, useEffect, useState, useSyncExternalStore, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import type { CanvasImageItem, CanvasRefActions, Moodboard, PillowItem } from "@/lib/types";
 import { fetchShopifyProductsById } from "@/lib/shopify/client";
-import { CANADIAN_ORIGINS, canvasIdentity, canvasMembership, projectKey, projectCategory, type ProjectProduct } from "@/lib/project-bridge";
+import { resolveProjectParentOrigin, canvasIdentity, canvasMembership, projectKey, projectCategory, type ProjectProduct } from "@/lib/project-bridge";
 import useMoodboardStore from "@/lib/store/moodboardstore";
 type Snapshot = {
   type: "PROJECT_SNAPSHOT";
@@ -19,17 +19,17 @@ type Snapshot = {
   board?: Moodboard | null;
   errors?: string[];
 };
-function ProjectContent({ project, parentOrigin }: { project: string; parentOrigin: string }) {
+function ProjectContent({ project, parentOrigin, onUseStandalone }: {
+  project: string;
+  parentOrigin: string;
+  onUseStandalone: () => void;
+}) {
   const canvasRef = useRef<CanvasRefActions>(null);
   const retryRef = useRef<(() => void) | null>(null);
   const [message, setMessage] = useState("Connecting to Project Planner…");
   const [locked, setLocked] = useState(true);
   const [canRetry, setCanRetry] = useState(false);
   useEffect(() => {
-    if (!CANADIAN_ORIGINS.has(parentOrigin) || window.parent === window || !/^[-a-zA-Z0-9_]{1,128}$/.test(project)) {
-      setMessage("Open this moodboard from the Canadian Tonic Living Project Planner.");
-      return;
-    }
     const boardId = "project:" + project;
     const controller = new AbortController();
     let initialized = false;
@@ -257,7 +257,10 @@ function ProjectContent({ project, parentOrigin }: { project: string; parentOrig
       {(message || canRetry) && (
         <div className="flex shrink-0 items-center justify-between gap-3 border-b bg-white px-4 py-2 text-sm" role={canRetry || !locked ? "alert" : "status"}>
           {message && <p className="text-xs text-muted-foreground">{message}</p>}
-          {canRetry && <Button variant="outline" size="sm" onClick={() => retryRef.current?.()}>Reload project</Button>}
+          <div className="flex shrink-0 gap-2">
+            {canRetry && <Button variant="outline" size="sm" onClick={() => retryRef.current?.()}>Reload project</Button>}
+            {locked && <Button variant="ghost" size="sm" onClick={onUseStandalone}>Use without sync</Button>}
+          </div>
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col" inert={locked} aria-busy={locked}>
@@ -267,12 +270,29 @@ function ProjectContent({ project, parentOrigin }: { project: string; parentOrig
     </div>
   );
 }
+function subscribeToParentOrigin() {
+  return () => {};
+}
+function getServerParentOrigin() {
+  return "";
+}
 function HomeContent() {
   const params = useSearchParams();
   const project = params.get("project") || params.get("wishlist_id");
-  const parentOrigin = params.get("parent_origin") || "";
+  const requestedOrigin = params.get("parent_origin") || "";
+  const parentOrigin = useSyncExternalStore(
+    subscribeToParentOrigin,
+    () => resolveProjectParentOrigin(window.parent !== window, requestedOrigin, document.referrer),
+    getServerParentOrigin,
+  );
+  const [skipSyncFor, setSkipSyncFor] = useState<string | null>(null);
   const canvasRef = useRef<CanvasRefActions>(null);
-  if (project) return <ProjectContent key={project + "|" + parentOrigin} project={project} parentOrigin={parentOrigin} />;
+  if (project && /^[-a-zA-Z0-9_]{1,128}$/.test(project) && parentOrigin) {
+    const connection = JSON.stringify([project, parentOrigin]);
+    if (skipSyncFor !== connection) {
+      return <ProjectContent key={connection} project={project} parentOrigin={parentOrigin} onUseStandalone={() => setSkipSyncFor(connection)} />;
+    }
+  }
   return <div className="flex h-screen w-screen flex-col"><Header /><SubHeader /><MainContent ref={canvasRef} /></div>;
 }
 export default function Page() {
