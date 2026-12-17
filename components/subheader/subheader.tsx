@@ -20,6 +20,9 @@ import {
   Sparkles,
   Crop,
   Maximize,
+  Minimize,
+  RefreshCw,
+  LoaderCircle,
 } from "lucide-react"
 import { toast } from "sonner"
 import {
@@ -41,6 +44,7 @@ function ToolbarButton({
   label,
   active = false,
   destructive = false,
+  busy = false,
   title,
 }: {
   onClick: () => void
@@ -49,12 +53,14 @@ function ToolbarButton({
   label: string
   active?: boolean
   destructive?: boolean
+  busy?: boolean
   title?: string
 }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
+      aria-busy={busy || undefined}
       title={title || label}
       className={`flex min-w-11 flex-col items-center justify-center gap-0.5 rounded-md px-2.5 py-1 transition-all duration-150 ${
         disabled
@@ -66,7 +72,7 @@ function ToolbarButton({
               : "cursor-pointer text-gray-500 hover:bg-gray-100 hover:text-gray-800"
       } `}
     >
-      <Icon className="h-4 w-4" />
+      <Icon className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
       <span className="text-[10px] leading-none font-medium select-none">
         {label}
       </span>
@@ -78,7 +84,13 @@ function Divider() {
   return <div className="mx-1 h-8 w-px shrink-0 bg-gray-200" />
 }
 
-function SubHeader() {
+type ProjectActions = {
+  fullscreen: boolean
+  syncing: boolean
+  onFullscreen: () => void
+  onUpdateWishlist: () => void
+}
+function SubHeader({ projectActions }: { projectActions?: ProjectActions }) {
   const {
     favoritePillows,
     setFavoritePillows,
@@ -301,9 +313,9 @@ function SubHeader() {
   }
 
   return (
-    <div className="subheader-wrapper flex w-full items-center gap-4 border-b bg-white px-4 py-1.5">
+    <div className="subheader-wrapper flex w-full shrink-0 items-center gap-2 border-b bg-white px-2 py-1.5 sm:gap-4 sm:px-4">
       {/* Left: Pillow Selector + Product Filter */}
-      <div className="flex min-w-90 shrink-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2 sm:min-w-72 lg:min-w-90">
         <PillowSelector
           selectedPillows={favoritePillows || []}
           onChange={(newPillows) => setFavoritePillows(newPillows)}
@@ -313,7 +325,7 @@ function SubHeader() {
       </div>
 
       {/* Right: Ribbon Toolbar */}
-      <div className="ml-auto flex items-center gap-0.5 overflow-x-auto">
+      <div className="ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto">
         {/* Undo / Redo */}
         <ToolbarButton
           onClick={() => {
@@ -468,6 +480,25 @@ function SubHeader() {
         />
         <DownloadButton />
       </div>
+      {projectActions && (
+        <div className="flex shrink-0 items-center gap-0.5 border-l pl-1 sm:pl-2">
+          <ToolbarButton
+            disabled={projectActions.syncing}
+            busy={projectActions.syncing}
+            icon={projectActions.syncing ? LoaderCircle : RefreshCw}
+            label="Update wishlist"
+            title={projectActions.syncing ? "Updating wishlist…" : "Apply canvas product changes to the wishlist"}
+            onClick={projectActions.onUpdateWishlist}
+          />
+          <div className="flex w-[76px] justify-center">
+            <ToolbarButton
+              icon={projectActions.fullscreen ? Minimize : Maximize}
+              label={projectActions.fullscreen ? "Exit fullscreen" : "Full screen"}
+              onClick={projectActions.onFullscreen}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Add Custom Image Dialog */}
       {isUploadOpen && (
