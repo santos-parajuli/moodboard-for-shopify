@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, type PointerEvent } from "react";
 import { defaultFilter } from "cmdk";
-import { Check, Search, X } from "lucide-react";
+import { Check, ImageOff, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,6 +27,41 @@ import {
   PillowSelectorProps,
 } from "@/lib/types";
 
+function ProductImage({ src, preview = false }: { src: string; preview?: boolean }) {
+  const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
+  return (
+    <div
+      className={cn(
+        "relative overflow-hidden rounded-md",
+        preview ? "aspect-square w-full" : "size-8 shrink-0 border bg-muted",
+      )}
+      aria-busy={status === "loading"}
+    >
+      {status === "loading" && (
+        <Skeleton aria-hidden="true" className="absolute inset-0 motion-reduce:animate-none" />
+      )}
+      {status === "error" ? (
+        <div role="img" aria-label="Image unavailable" className="grid h-full place-items-center text-muted-foreground">
+          <ImageOff className={preview ? "size-6" : "size-4"} aria-hidden="true" />
+        </div>
+      ) : (
+        <img
+          src={src}
+          alt=""
+          loading={preview ? "eager" : "lazy"}
+          onLoad={() => setStatus("loaded")}
+          onError={() => setStatus("error")}
+          className={cn(
+            "h-full w-full",
+            preview ? "object-contain" : "object-cover",
+            status === "loading" && "opacity-0",
+          )}
+        />
+      )}
+    </div>
+  );
+}
+
 export function PillowSelector({
   selectedPillows,
   onChange,
@@ -36,8 +71,13 @@ export function PillowSelector({
   const [openPopover, setOpenPopover] = useState(false);
   const [activeCategory, setActiveCategory] = useState<CatalogCategory>("pillow");
   const [search, setSearch] = useState("");
-  const [highlightedProductId, setHighlightedProductId] = useState("");
+  const [hoveredProduct, setHoveredProduct] = useState<{
+    id: string;
+    side: "left" | "right";
+    width: number;
+  } | null>(null);
   const [visibleCount, setVisibleCount] = useState(50);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const allPillowData = useMoodboardStore((state) => state.allPillowData);
   const filterPatterns = useMoodboardStore((state) => state.filterPatterns);
@@ -47,13 +87,14 @@ export function PillowSelector({
   const isLoading = status === "idle" || status === "loading";
 
   const resetResults = () => {
+    setHoveredProduct(null);
     setVisibleCount(50);
     listRef.current?.scrollTo({ top: 0 });
   };
 
   const handleOpenChange = (open: boolean) => {
     setOpenPopover(open);
-    setHighlightedProductId("");
+    setHoveredProduct(null);
     if (open) {
       setActiveCategory("pillow");
       setSearch("");
@@ -89,7 +130,19 @@ export function PillowSelector({
       .map(({ item }) => item);
   }, [openPopover, allPillowData, activeCategory, filterPatterns, filterColours, filterMaterials, search]);
 
-  const previewProduct = filteredProducts.find((product) => product.id === highlightedProductId);
+  const previewProduct = hoveredProduct
+    ? filteredProducts.find((product) => product.id === hoveredProduct.id)
+    : undefined;
+
+  const handleProductHover = (event: PointerEvent<HTMLDivElement>, id: string) => {
+    if (event.pointerType === "touch" || !popoverRef.current) return;
+    const bounds = popoverRef.current.getBoundingClientRect();
+    const leftSpace = bounds.left;
+    const rightSpace = document.documentElement.clientWidth - bounds.right;
+    const side = rightSpace >= leftSpace ? "right" : "left";
+    const width = Math.min(240, Math.max(leftSpace, rightSpace) - 16);
+    setHoveredProduct(width >= 120 ? { id, side, width } : null);
+  };
 
   const isMaxReached =
     maxSelections !== undefined && selectedPillows.length >= maxSelections;
@@ -161,10 +214,11 @@ export function PillowSelector({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="w-[min(calc(100vw-24px),620px)] flex-row gap-0 overflow-hidden rounded-2xl border p-0 shadow-xl"
+        ref={popoverRef}
+        className="w-[min(calc(100vw-24px),380px)] gap-0 overflow-visible rounded-2xl border p-0 shadow-xl"
         align="start"
       >
-        <Command className="min-w-0 flex-1 rounded-none" shouldFilter={false} onValueChange={setHighlightedProductId}>
+        <Command className="min-w-0 rounded-2xl" shouldFilter={false}>
           <CommandInput
             placeholder={`Type name to filter ${
               activeCategory === "pillow"
@@ -269,25 +323,18 @@ export function PillowSelector({
                 <CommandGroup>
                   {filteredProducts.slice(0, visibleCount).map((pillow) => {
                     const isSelected = selectedPillows.includes(pillow.id);
+                    const thumbnail = pillow.thumbnail_url || pillow.image_url;
                     return (
                       <CommandItem
                         key={pillow.id}
                         value={pillow.id}
-                        onPointerEnter={() => setHighlightedProductId(pillow.id)}
+                        onPointerEnter={(event) => handleProductHover(event, pillow.id)}
+                        onPointerLeave={() => setHoveredProduct((current) => current?.id === pillow.id ? null : current)}
                         onSelect={() => handlePillowSelect(pillow.id)}
                         className="flex cursor-pointer items-center justify-between px-3 py-2"
                       >
                         <div className="flex items-center gap-3">
-                          {pillow.image_url && (
-                            <img
-                              src={pillow.thumbnail_url || pillow.image_url}
-                              loading="lazy"
-                              width={32}
-                              height={32}
-                              alt={pillow.name}
-                              className="h-8 w-8 shrink-0 rounded-md border bg-muted object-cover"
-                            />
-                          )}
+                          {thumbnail && <ProductImage key={thumbnail} src={thumbnail} />}
                           <div className="flex flex-col text-left">
                             <span className="text-xs font-medium text-foreground">
                               {pillow.name}
@@ -327,21 +374,20 @@ export function PillowSelector({
             )}
           </CommandList>
         </Command>
-        <aside className="hidden w-60 shrink-0 items-center justify-center border-l bg-muted/20 p-3 sm:flex">
-          {previewProduct?.image_url && (
-            <figure className="w-full">
-              <img
-                key={previewProduct.id}
-                src={previewProduct.image_url}
-                alt={previewProduct.name}
-                width={216}
-                height={216}
-                className="aspect-square w-full rounded-md object-contain"
-              />
+        {hoveredProduct && previewProduct?.image_url && (
+          <aside
+            className={cn(
+              "pointer-events-none absolute top-0 rounded-2xl border bg-popover p-3 shadow-xl",
+              hoveredProduct.side === "right" ? "left-full ml-2" : "right-full mr-2",
+            )}
+            style={{ width: hoveredProduct.width }}
+          >
+            <figure>
+              <ProductImage key={previewProduct.image_url} src={previewProduct.image_url} preview />
               <figcaption className="mt-2 text-center text-xs text-muted-foreground">{previewProduct.name}</figcaption>
             </figure>
-          )}
-        </aside>
+          </aside>
+        )}
       </PopoverContent>
     </Popover>
   );
