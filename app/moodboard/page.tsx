@@ -120,13 +120,21 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
       const membership = canvasMembership(b.canvasImages);
       const add = [...membership].filter(([key]) => !baseline.has(key)).map(([, item]) => item);
       const remove = [...baseline].filter(([key]) => !membership.has(key)).map(([, item]) => ({ productId: item.productId, variantId: item.variantId }));
-      if (!add.length && !remove.length) {
-        toast.success("Wishlist is up to date.");
-        return;
+      const counts = new Map<string, number>();
+      for (const image of b.canvasImages) {
+        const identity = canvasIdentity(image);
+        if (!identity) continue;
+        const key = projectKey(identity.productId, identity.variantId);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
       }
+      const quantities = [...membership].map(([key, item]) => ({
+        productId: item.productId,
+        variantId: item.variantId,
+        quantity: counts.get(key) ?? 1,
+      }));
       pending = crypto.randomUUID();
       setSyncing(true);
-      post("PROJECT_SYNC", { requestId: pending, add, remove });
+      post("PROJECT_SYNC", { requestId: pending, add, remove, quantities });
       wait();
     };
     updateWishlistRef.current = updateWishlist;
