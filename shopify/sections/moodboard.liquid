@@ -18,7 +18,8 @@
   <noscript>Enable JavaScript to open your project moodboard.</noscript>
 </section>
 {% style %}
-html:has(#tl-moodboard-{{ section.id }}),body:has(#tl-moodboard-{{ section.id }}){overflow:hidden}
+html:has(#tl-moodboard-{{ section.id }}){overflow:hidden}
+body:has(#tl-moodboard-{{ section.id }}){overflow:visible;border-radius:0!important}
 #shopify-section-{{ section.id }},#tl-moodboard-{{ section.id }},#tl-moodboard-{{ section.id }} .tl-mb-stage,#tl-moodboard-{{ section.id }} iframe{border-radius:0;clip-path:none;mask:none;-webkit-mask:none}
 #tl-moodboard-{{ section.id }}{box-sizing:border-box;display:flex;flex-direction:column;width:100%;height:var(--tl-mb-height,100dvh);overflow:hidden;background:#fff;color:inherit;font:inherit}
 #tl-moodboard-{{ section.id }}:fullscreen,#tl-moodboard-{{ section.id }}[data-mb-expanded]{width:100%;height:100dvh}
