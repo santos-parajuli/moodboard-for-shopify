@@ -20,6 +20,7 @@ export interface CanvasImageItem {
   baseHeight: number
   currentWidth: number
   currentHeight: number
+  rotation?: number
   pillowUrl?: string
   withInsertID?: string | null
   withoutInsertID?: string | null
@@ -183,6 +184,8 @@ export interface AddImagePayload {
 
 export interface CanvasRefActions {
   startCrop: (id: string | number) => void
+  rotateImage: (id: string | number) => void
+  addCustomImageToCanvas: (src: string, title: string, dropPosition?: DropPosition) => Promise<void>
   importWishlist: (boardId: string, products: ProjectProduct[]) => boolean
   addImageToCanvas: (item: AddImagePayload, dropPosition?: DropPosition) => void
   handleRemoveBackground: (id: string | number, src: string) => Promise<void>
@@ -202,6 +205,7 @@ export interface DraggableImageProps {
   addToCart: (variantId: string) => void
   onResizeStop: (id: string | number, width: number, height: number) => void
   onCrop: (id: string | number) => void
+  onRotate: (id: string | number) => void
   onDuplicate: (id: string | number) => void
   onResetSize: (id: string | number) => void
 }

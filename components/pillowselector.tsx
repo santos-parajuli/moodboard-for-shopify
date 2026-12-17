@@ -36,6 +36,7 @@ export function PillowSelector({
   const [openPopover, setOpenPopover] = useState(false);
   const [activeCategory, setActiveCategory] = useState<CatalogCategory>("pillow");
   const [search, setSearch] = useState("");
+  const [highlightedProductId, setHighlightedProductId] = useState("");
   const [visibleCount, setVisibleCount] = useState(50);
   const listRef = useRef<HTMLDivElement>(null);
   const allPillowData = useMoodboardStore((state) => state.allPillowData);
@@ -52,6 +53,7 @@ export function PillowSelector({
 
   const handleOpenChange = (open: boolean) => {
     setOpenPopover(open);
+    setHighlightedProductId("");
     if (open) {
       setActiveCategory("pillow");
       setSearch("");
@@ -86,6 +88,8 @@ export function PillowSelector({
       .sort((a, b) => b.score - a.score)
       .map(({ item }) => item);
   }, [openPopover, allPillowData, activeCategory, filterPatterns, filterColours, filterMaterials, search]);
+
+  const previewProduct = filteredProducts.find((product) => product.id === highlightedProductId);
 
   const isMaxReached =
     maxSelections !== undefined && selectedPillows.length >= maxSelections;
@@ -157,10 +161,10 @@ export function PillowSelector({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="w-(--radix-popover-trigger-width) overflow-hidden rounded-2xl border p-0 shadow-xl"
+        className="w-[min(calc(100vw-24px),620px)] flex-row gap-0 overflow-hidden rounded-2xl border p-0 shadow-xl"
         align="start"
       >
-        <Command className="rounded-none" shouldFilter={false}>
+        <Command className="min-w-0 flex-1 rounded-none" shouldFilter={false} onValueChange={setHighlightedProductId}>
           <CommandInput
             placeholder={`Type name to filter ${
               activeCategory === "pillow"
@@ -269,6 +273,7 @@ export function PillowSelector({
                       <CommandItem
                         key={pillow.id}
                         value={pillow.id}
+                        onPointerEnter={() => setHighlightedProductId(pillow.id)}
                         onSelect={() => handlePillowSelect(pillow.id)}
                         className="flex cursor-pointer items-center justify-between px-3 py-2"
                       >
@@ -322,6 +327,21 @@ export function PillowSelector({
             )}
           </CommandList>
         </Command>
+        <aside className="hidden w-60 shrink-0 items-center justify-center border-l bg-muted/20 p-3 sm:flex">
+          {previewProduct?.image_url && (
+            <figure className="w-full">
+              <img
+                key={previewProduct.id}
+                src={previewProduct.image_url}
+                alt={previewProduct.name}
+                width={216}
+                height={216}
+                className="aspect-square w-full rounded-md object-contain"
+              />
+              <figcaption className="mt-2 text-center text-xs text-muted-foreground">{previewProduct.name}</figcaption>
+            </figure>
+          )}
+        </aside>
       </PopoverContent>
     </Popover>
   );

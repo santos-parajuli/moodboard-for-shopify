@@ -42,6 +42,7 @@ import { Slider } from "@/components/ui/slider"
 import { toast } from "sonner"
 import { useRouter } from "next/navigation"
 
+import { readCustomImageSize } from "@/lib/utils/canvasImageGeometry"
 import useMoodboardStore from "@/lib/store/moodboardstore"
 import { VisualCropper } from "@/components/canvas/visualcropper"
 import { PillowSelector } from "@/components/pillowselector"
@@ -371,8 +372,16 @@ export default function SettingsOnboardingForm() {
     return true
   }
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     setIsSubmitting(true)
+    const referenceSize = formData.imagePreview
+      ? await readCustomImageSize(formData.imagePreview).catch(() => null)
+      : null
+    if (formData.imagePreview && !referenceSize) {
+      setIsSubmitting(false)
+      toast.error("Could not open the reference image.")
+      return
+    }
     setName(formData.moodboardName)
     setRegion(formData.region)
     setFavoritePillows(formData.favoritePillows)
@@ -382,12 +391,11 @@ export default function SettingsOnboardingForm() {
     setPattern([])
 
     // Auto-insert reference image and favorite pillows into canvas
-    const refImageSize = 280
     const startX = 50
     const startY = 50
 
     // Insert reference space image (no background removal)
-    if (formData.imagePreview) {
+    if (formData.imagePreview && referenceSize) {
       addCanvasImage(
         {
           id: `ref-image-${Date.now()}`,
@@ -396,12 +404,12 @@ export default function SettingsOnboardingForm() {
           alt: "Reference Space",
           x: startX,
           y: startY,
-          originalWidth: 400,
-          originalHeight: 400,
-          baseWidth: refImageSize,
-          baseHeight: refImageSize,
-          currentWidth: refImageSize,
-          currentHeight: refImageSize,
+          originalWidth: referenceSize.width,
+          originalHeight: referenceSize.height,
+          baseWidth: referenceSize.width,
+          baseHeight: referenceSize.height,
+          currentWidth: referenceSize.width,
+          currentHeight: referenceSize.height,
           uploaded: true,
           uploadedFromSubheader: true,
         },
@@ -420,8 +428,7 @@ export default function SettingsOnboardingForm() {
       .map((pillowId) => allPillowData.find((p: any) => p.id === pillowId))
       .filter(Boolean)
 
-    // If reference image exists, start pillows to its right (360px). Otherwise start at 50px.
-    let pillowStartX = startX + (formData.imagePreview ? refImageSize + 30 : 0)
+    const pillowStartX = startX + (referenceSize ? referenceSize.width + 30 : 0)
     let currentRowY = startY
     let currentCol = 0
     let currentRowMaxHeight = 0

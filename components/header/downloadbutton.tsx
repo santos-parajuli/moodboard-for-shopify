@@ -4,6 +4,7 @@ import React, { useState } from "react"
 import type { jsPDF as PdfDocument } from "jspdf"
 import { toast } from "sonner"
 import { Download } from "lucide-react"
+import { getImageRotation, isQuarterTurn, type ImageRotation } from "@/lib/utils/canvasImageGeometry"
 import useMoodboardStore from "@/lib/store/moodboardstore"
 import {
   CanvasImageItem,
@@ -41,7 +42,8 @@ const DownloadButton = () => {
     targetWidth: number,
     targetHeight: number,
     forceFormat?: "PNG" | "JPEG",
-    uploadedFromSubheader?: boolean
+    uploadedFromSubheader?: boolean,
+    rotation: ImageRotation = 0
   ): Promise<void> => {
     // If it's still a URL (rare fallback), fetch it as Data URL
     if (!imgData.startsWith("data:")) {
@@ -65,28 +67,36 @@ const DownloadButton = () => {
 
         ctx.imageSmoothingEnabled = true
         ctx.imageSmoothingQuality = "high"
+        const rotated = isQuarterTurn(rotation)
+        const renderWidth = rotated ? canvas.height : canvas.width
+        const renderHeight = rotated ? canvas.width : canvas.height
+        if (rotation) {
+          ctx.translate(canvas.width / 2, canvas.height / 2)
+          ctx.rotate(rotation * Math.PI / 180)
+          ctx.translate(-renderWidth / 2, -renderHeight / 2)
+        }
 
         if (!uploadedFromSubheader) {
           // object-contain (for product images)
           const imgAspect = img.naturalWidth / img.naturalHeight
-          const targetAspect = targetWidth / targetHeight
-          let drawW = canvas.width
-          let drawH = canvas.height
+          const targetAspect = renderWidth / renderHeight
+          let drawW = renderWidth
+          let drawH = renderHeight
           let drawX = 0
           let drawY = 0
 
           if (imgAspect > targetAspect) {
-            drawH = canvas.width / imgAspect
-            drawY = (canvas.height - drawH) / 2
+            drawH = renderWidth / imgAspect
+            drawY = (renderHeight - drawH) / 2
           } else {
-            drawW = canvas.height * imgAspect
-            drawX = (canvas.width - drawW) / 2
+            drawW = renderHeight * imgAspect
+            drawX = (renderWidth - drawW) / 2
           }
           ctx.drawImage(img, drawX, drawY, drawW, drawH)
         } else {
           // object-cover (for uploaded user images)
           const imgAspect = img.naturalWidth / img.naturalHeight
-          const targetAspect = targetWidth / targetHeight
+          const targetAspect = renderWidth / renderHeight
           let sourceX = 0,
             sourceY = 0,
             sourceWidth = img.naturalWidth,
@@ -108,8 +118,8 @@ const DownloadButton = () => {
             sourceHeight,
             0,
             0,
-            canvas.width,
-            canvas.height
+            renderWidth,
+            renderHeight
           )
         }
 
@@ -290,7 +300,8 @@ const DownloadButton = () => {
                 scaledWidth,
                 scaledHeight,
                 undefined,
-                image.uploadedFromSubheader
+                image.uploadedFromSubheader || image.uploaded,
+                getImageRotation(image.rotation)
               )
             }
           }

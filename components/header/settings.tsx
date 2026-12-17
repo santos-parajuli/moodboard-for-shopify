@@ -30,13 +30,13 @@ import DeleteMoodboardDialog from "./deletemoodboarddialog"
 import { CanvasImageItem } from "@/lib/types"
 import { readMoodboardPdfMetadata } from "@/lib/utils/moodboardPdf"
 import { autocropTransparentImage } from "@/lib/utils/imageOptimizer"
+import { fitCustomImage } from "@/lib/utils/canvasImageGeometry"
 
 const Settings = () => {
   const {
     moodboards,
     activeMoodboardId,
     getMoodboardState,
-    setMoodboardState,
     region,
     setRegion,
     name,
@@ -236,26 +236,32 @@ const Settings = () => {
       if (!src) return
       const img = new Image()
       img.onload = () => {
+        const state = useMoodboardStore.getState()
+        const board = state.getMoodboardState()
+        if (!board || board.id !== activeMoodboard?.id) return
+        if (board.canvasImages.filter(image => image.uploaded).length >= 2) {
+          toast.error("You can add at most 2 custom images.")
+          return
+        }
+        const { width, height } = fitCustomImage(img.naturalWidth, img.naturalHeight)
         const newImage = {
           id: `image-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
           src: src,
           originalSrc: src,
           x: 100,
           y: 100,
-          width: 200,
-          height: (200 * img.height) / img.width,
-          currentWidth: 200,
-          currentHeight: (200 * img.height) / img.width,
-          baseWidth: 200,
-          baseHeight: (200 * img.height) / img.width,
+          width,
+          height,
+          currentWidth: width,
+          currentHeight: height,
+          baseWidth: width,
+          baseHeight: height,
+          originalWidth: width,
+          originalHeight: height,
           resizable: false,
           uploaded: true,
         }
-        const updatedCanvasImages = [...currentImages, newImage]
-        setMoodboardState({
-          ...activeMoodboard,
-          canvasImages: updatedCanvasImages,
-        })
+        state.addCanvasImage(newImage)
         toast.success("Image added to canvas!")
       }
       img.src = src

@@ -1,12 +1,13 @@
 "use client"
 
-import React, { useState, useRef, useCallback } from "react"
+import React, { useState, useRef } from "react"
 import { PillowSelector } from "../pillowselector"
 import { ProductFilter } from "../productfilter"
 import DownloadButton from "../header/downloadbutton"
 import { useShallow } from "zustand/react/shallow"
 import useMoodboardStore from "@/lib/store/moodboardstore"
 import useCanvasStore from "@/lib/store/canvasStore"
+import { downscaleImageForApi } from "@/lib/utils/imageOptimizer"
 import {
   Undo,
   Redo,
@@ -20,6 +21,7 @@ import {
   Sparkles,
   Crop,
   Maximize,
+  RotateCw,
 } from "lucide-react"
 import { toast } from "sonner"
 import {
@@ -124,8 +126,7 @@ function SubHeader() {
   // Dialog State
   const [isUploadOpen, setIsUploadOpen] = useState(false)
   const [imageUrlInput, setImageUrlInput] = useState("")
-  const [customWidthInput, setCustomWidthInput] = useState("30")
-  const [customHeightInput, setCustomHeightInput] = useState("30")
+  const [isAddingImage, setIsAddingImage] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const canvasImages = activeMB?.canvasImages || []
@@ -158,148 +159,41 @@ function SubHeader() {
     toast.success("Deleted")
   }
 
-  // Helper to compress any image source into a < 1MB JPEG Data URI
-  const getCompressedDataUrl = useCallback(
-    async (src: string): Promise<string> => {
-      return new Promise((resolve, reject) => {
-        const img = new window.Image()
-        img.crossOrigin = "anonymous"
-        img.onload = () => {
-          let width = img.naturalWidth
-          let height = img.naturalHeight
-
-          // Cap max dimension to 4000 to drastically reduce pixel count
-          const MAX_DIM = 5000
-          if (width > MAX_DIM || height > MAX_DIM) {
-            const scale = Math.min(MAX_DIM / width, MAX_DIM / height)
-            width = Math.round(width * scale)
-            height = Math.round(height * scale)
-          }
-
-          const canvas = document.createElement("canvas")
-          canvas.width = width
-          canvas.height = height
-          const ctx = canvas.getContext("2d")
-          ctx?.drawImage(img, 0, 0, width, height)
-
-          let quality = 0.8
-          let dataUrl = canvas.toDataURL("image/jpeg", quality)
-
-          // Target ~1MB. 1,000,000 chars in base64 is roughly 750KB of binary data.
-          const MAX_BYTES = 1000000
-
-          // 1. Reduce quality progressively until under 1MB
-          while (dataUrl.length > MAX_BYTES && quality > 0.1) {
-            quality -= 0.1
-            dataUrl = canvas.toDataURL("image/jpeg", quality)
-          }
-
-          // 2. If it's STILL over 1MB (e.g. massive image), shrink dimensions
-          while (dataUrl.length > MAX_BYTES && width > 200) {
-            width = Math.round(width * 0.8)
-            height = Math.round(height * 0.8)
-            canvas.width = width
-            canvas.height = height
-            ctx?.drawImage(img, 0, 0, width, height)
-            dataUrl = canvas.toDataURL("image/jpeg", 0.5) // Hard compress
-          }
-          resolve(dataUrl)
-        }
-        img.onerror = reject
-        img.src = src
-      })
-    },
-    []
-  )
-
-  // Handle URL Load
+  const addCustomImage = async (src: string, title: string, preserveAlpha: boolean) => {
+    const targetCanvas = canvasRef?.current
+    if (!targetCanvas || isAddingImage) return
+    setIsAddingImage(true)
+    try {
+      const compressed = await downscaleImageForApi(src, 4000, preserveAlpha)
+      await targetCanvas.addCustomImageToCanvas(compressed, title)
+      toast.success("Image added to canvas.")
+      setImageUrlInput("")
+      setIsUploadOpen(false)
+    } catch {
+      toast.error("Could not open that image.")
+    } finally {
+      setIsAddingImage(false)
+    }
+  }
   const handleLoadUrl = async () => {
-    if (!imageUrlInput.trim()) {
-      toast.error("Please enter a valid URL.")
+    const src = imageUrlInput.trim()
+    if (!/^https?:\/\//i.test(src)) {
+      toast.error("Enter a valid HTTP or HTTPS image URL.")
       return
     }
-
-    const targetCanvas = canvasRef?.current
-
-    if (targetCanvas) {
-      try {
-        toast.loading("Compressing image...", { id: "compress-toast" })
-
-        // Compress the URL image to a Data URI
-        const compressedDataUrl = await getCompressedDataUrl(
-          imageUrlInput.trim()
-        )
-
-        const wVal = customWidthInput.trim() ? parseFloat(customWidthInput) : 30
-        const hVal = customHeightInput.trim()
-          ? parseFloat(customHeightInput)
-          : 30
-
-        targetCanvas.addImageToCanvas({
-          src: compressedDataUrl,
-          title: "Uploaded via Link",
-          uploadedFromSubheader: true,
-          customWidth: isNaN(wVal) ? 30 : wVal,
-          customHeight: isNaN(hVal) ? 30 : hVal,
-        })
-
-        toast.success("Image URL loaded and compressed!", {
-          id: "compress-toast",
-        })
-      } catch (err) {
-        toast.error("Failed to load or compress image from URL.", {
-          id: "compress-toast",
-        })
-      }
-    } else {
-      toast.error("Canvas element not ready.")
-    }
-
-    setImageUrlInput("")
-    setCustomWidthInput("30")
-    setCustomHeightInput("30")
-    setIsUploadOpen(false)
+    await addCustomImage(src, "Uploaded via Link", true)
   }
-
-  // Handle File Upload from Dialog
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    e.target.value = ""
+    const objectUrl = URL.createObjectURL(file)
     try {
-      // Use object URL for the compressor to read the file
-      const objectUrl = URL.createObjectURL(file)
-      const compressedDataUrl = await getCompressedDataUrl(objectUrl)
-      URL.revokeObjectURL(objectUrl) // Clean up memory
-
-      const targetCanvas = canvasRef?.current
-
-      if (targetCanvas) {
-        const wVal = customWidthInput.trim() ? parseFloat(customWidthInput) : 30
-        const hVal = customHeightInput.trim()
-          ? parseFloat(customHeightInput)
-          : 30
-
-        targetCanvas.addImageToCanvas({
-          src: compressedDataUrl, // Pass the compressed Data URI directly
-          title: file.name,
-          uploadedFromSubheader: true,
-          customWidth: isNaN(wVal) ? 30 : wVal,
-          customHeight: isNaN(hVal) ? 30 : hVal,
-        })
-        toast.success(`Loaded and compressed file: ${file.name}`)
-      } else {
-        toast.error("Canvas element not ready.")
-      }
-    } catch (err) {
-      console.error("File upload compression failed:", err)
-      toast.error("Failed to process image upload.")
+      await addCustomImage(objectUrl, file.name, file.type !== "image/jpeg")
+    } finally {
+      URL.revokeObjectURL(objectUrl)
     }
-
-    setCustomWidthInput("30")
-    setCustomHeightInput("30")
-    setIsUploadOpen(false)
   }
-
   return (
     <div className="subheader-wrapper flex w-full shrink-0 items-center gap-2 border-b bg-white px-2 py-1.5 sm:gap-4 sm:px-4">
       {/* Left: Pillow Selector + Product Filter */}
@@ -406,6 +300,12 @@ function SubHeader() {
               label="Crop"
               title="Crop this image selection"
             />
+            <ToolbarButton
+              icon={RotateCw}
+              label="Rotate"
+              title="Rotate image 90° clockwise"
+              onClick={() => canvasRef?.current?.rotateImage(selectedSubheaderImage.id)}
+            />
           </>
         )}
 
@@ -478,7 +378,7 @@ function SubHeader() {
               </DialogTitle>
               <DialogDescription className="mt-1 text-sm text-gray-500">
                 Upload a local file or paste a web URL link to place it on the
-                canvas. Images are auto-compressed for performance.
+                canvas. The starting size follows the image’s proportions.
               </DialogDescription>
             </DialogHeader>
 
@@ -489,7 +389,7 @@ function SubHeader() {
                   Option 1: Upload from Computer
                 </Label>
                 <div
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => { if (!isAddingImage) fileInputRef.current?.click() }}
                   className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-gray-300 p-6 transition-colors hover:border-blue-500"
                 >
                   <ImagePlus className="h-8 w-8 text-gray-400" />
@@ -537,50 +437,14 @@ function SubHeader() {
                   />
                   <Button
                     onClick={handleLoadUrl}
+                    disabled={isAddingImage}
                     className="h-9 rounded bg-primary px-4 text-xs font-medium text-white hover:bg-primary/80"
                   >
-                    Load
+                    {isAddingImage ? "Adding…" : "Load"}
                   </Button>
                 </div>
               </div>
 
-              {/* Dimensions Customizer */}
-              <div className="grid grid-cols-2 gap-4 border-t pt-4">
-                <div className="space-y-1">
-                  <Label
-                    htmlFor="custom-height-input"
-                    className="text-xs font-semibold text-gray-700"
-                  >
-                    Height (Units, e.g., 30)
-                  </Label>
-                  <Input
-                    id="custom-height-input"
-                    type="number"
-                    min="1"
-                    placeholder="30"
-                    value={customHeightInput}
-                    onChange={(e) => setCustomHeightInput(e.target.value)}
-                    className="h-9 rounded border-gray-300 text-xs focus:border-blue-500 focus:ring-blue-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label
-                    htmlFor="custom-width-input"
-                    className="text-xs font-semibold text-gray-700"
-                  >
-                    Width (Units, e.g., 30)
-                  </Label>
-                  <Input
-                    id="custom-width-input"
-                    type="number"
-                    min="1"
-                    placeholder="30"
-                    value={customWidthInput}
-                    onChange={(e) => setCustomWidthInput(e.target.value)}
-                    className="h-9 rounded border-gray-300 text-xs focus:border-blue-500 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
             </div>
 
             <DialogFooter className="flex justify-end gap-2 border-t pt-4">

@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Maximize,
   RotateCcw,
+  RotateCw,
   SendToBack,
   ShoppingCart,
   Trash2,
@@ -28,6 +29,7 @@ import { ResizableBox, ResizeCallbackData } from "react-resizable"
 import { Skeleton } from "@/components/ui/skeleton"
 
 import { DraggableImageProps } from "@/lib/types"
+import { getImageRotation, PIXELS_PER_UNIT, rotatedMediaStyle } from "@/lib/utils/canvasImageGeometry"
 
 function DraggableImageComponent({
   img,
@@ -43,6 +45,7 @@ function DraggableImageComponent({
   addToCart,
   onResizeStop,
   onCrop,
+  onRotate,
   onDuplicate,
   onResetSize,
 }: DraggableImageProps) {
@@ -70,9 +73,10 @@ function DraggableImageComponent({
     if (setIsResizingProp) setIsResizingProp(val)
   }
 
-  // PIXELS_PER_UNIT = 10 (10px = 1 inch)
-  const currentInchesWidth = Math.round((liveWidth ?? img.currentWidth) * 10) / 100
-  const currentInchesHeight = Math.round((liveHeight ?? img.currentHeight) * 10) / 100
+  const frameWidth = liveWidth ?? img.currentWidth
+  const frameHeight = liveHeight ?? img.currentHeight
+  const currentInchesWidth = Math.round(frameWidth / PIXELS_PER_UNIT * 100) / 100
+  const currentInchesHeight = Math.round(frameHeight / PIXELS_PER_UNIT * 100) / 100
   // Height x Length formatting
   const displayLabel = `${currentInchesHeight}" × ${currentInchesWidth}"`
   const displayBadgeLabel = `${currentInchesHeight}"×${currentInchesWidth}"`
@@ -83,6 +87,17 @@ function DraggableImageComponent({
     (typeof img.id === "string" && img.id.startsWith("ref-image-"))
   )
 
+  const media = (
+    <div className="relative h-full w-full overflow-hidden">
+      <img
+        src={img.isProcessing ? img.originalSrc : img.src}
+        alt={img.alt}
+        draggable={false}
+        className={`absolute top-1/2 left-1/2 max-w-none ${isCustomUploaded ? "object-cover" : "object-contain"}`}
+        style={rotatedMediaStyle(frameWidth, frameHeight, getImageRotation(img.rotation))}
+      />
+    </div>
+  )
   const handleResize = (_e: React.SyntheticEvent, data: ResizeCallbackData) => {
     setLiveWidth(data.size.width)
     setLiveHeight(data.size.height)
@@ -207,14 +222,7 @@ function DraggableImageComponent({
             className="relative h-full w-full"
           >
             <>
-              <img
-                src={img.isProcessing ? img.originalSrc : img.src}
-                alt={img.alt}
-                draggable={false}
-                className={`h-full w-full ${
-                  isCustomUploaded ? "object-cover" : "object-contain"
-                }`}
-              />
+              {media}
               {img.isProcessing && (
                 <div className="absolute inset-0 flex items-center justify-center">
                   <Skeleton className="h-full w-full rounded-xl" />
@@ -235,16 +243,7 @@ function DraggableImageComponent({
                 className="block h-full w-full"
                 onClick={(e: React.MouseEvent) => onClick(e, img.id)}
               >
-                <img
-                  src={img.isProcessing ? img.originalSrc : img.src}
-                  alt={img.alt}
-                  draggable={false}
-                  className={`h-full w-full ${
-                    isCustomUploaded
-                      ? "object-cover"
-                      : "object-contain"
-                  } `}
-                />
+                {media}
                 {img.isProcessing && (
                   <div className="absolute inset-0 flex items-center justify-center">
                     <Skeleton className="h-full w-full rounded-xl" />
@@ -278,6 +277,9 @@ function DraggableImageComponent({
                 </ContextMenuItem>
                 <ContextMenuItem onClick={() => onCrop(img.id)}>
                   <Crop className="mr-2 h-4 w-4" /> Crop
+                </ContextMenuItem>
+                <ContextMenuItem onClick={() => onRotate(img.id)}>
+                  <RotateCw className="mr-2 h-4 w-4" /> Rotate 90° clockwise
                 </ContextMenuItem>
                 <ContextMenuItem onClick={() => onResetSize(img.id)}>
                   <RotateCcw className="mr-2 h-4 w-4" /> Reset Size

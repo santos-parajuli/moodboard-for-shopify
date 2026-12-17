@@ -1,16 +1,21 @@
 "use client"
 
 import React, { useRef, useState, useEffect } from "react"
+import { isQuarterTurn, rotatedMediaStyle, type ImageRotation } from "@/lib/utils/canvasImageGeometry"
 
 interface VisualCropperProps {
   src: string
+  rotation?: ImageRotation
   crop: { top: number; bottom: number; left: number; right: number }
   onChange: (newCrop: { top: number; bottom: number; left: number; right: number }) => void
 }
 
-export function VisualCropper({ src, crop, onChange }: VisualCropperProps) {
+export function VisualCropper({ src, rotation = 0, crop, onChange }: VisualCropperProps) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const imgRef = useRef<HTMLImageElement>(null)
+  const frameRef = useRef<HTMLDivElement>(null)
+  const [source, setSource] = useState({ src: "", aspect: 1 })
+  const sourceAspect = source.src === src ? source.aspect : 1
+  const aspect = isQuarterTurn(rotation) ? 1 / sourceAspect : sourceAspect
   const [dragState, setDragState] = useState<{
     action: string
     startX: number
@@ -40,8 +45,8 @@ export function VisualCropper({ src, crop, onChange }: VisualCropperProps) {
     if (!dragState) return
 
     const handleMouseMove = (e: MouseEvent) => {
-      if (!imgRef.current) return
-      const rect = imgRef.current.getBoundingClientRect()
+      if (!frameRef.current) return
+      const rect = frameRef.current.getBoundingClientRect()
       if (rect.width === 0 || rect.height === 0) return
 
       const dx = e.clientX - dragState.startX
@@ -125,12 +130,13 @@ export function VisualCropper({ src, crop, onChange }: VisualCropperProps) {
       className="relative w-full max-h-[340px] bg-slate-950 flex items-center justify-center rounded-xl border border-gray-800 p-4 overflow-hidden select-none"
     >
       {/* Wrapper tightly bound around the rendered image element */}
-      <div className="relative inline-block rounded-sm overflow-hidden shadow-2xl">
+      <div ref={frameRef} className="relative rounded-sm overflow-hidden shadow-2xl" style={{ width: `min(100%, ${260 * aspect}px)`, aspectRatio: aspect }}>
         <img
-          ref={imgRef}
           src={src}
           alt="Visual Crop target"
-          className="max-h-[260px] max-w-full object-contain block pointer-events-none select-none"
+          onLoad={({ currentTarget }) => setSource({ src, aspect: currentTarget.naturalWidth / currentTarget.naturalHeight })}
+          className="absolute top-1/2 left-1/2 max-w-none object-contain pointer-events-none select-none"
+          style={rotatedMediaStyle(aspect, 1, rotation)}
         />
 
         {/* Dark masks covering cropped-out areas */}

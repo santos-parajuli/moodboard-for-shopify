@@ -15,6 +15,7 @@ import useCanvasStore from "@/lib/store/canvasStore"
 import DraggableImage from "./draggableimage"
 import DraggableText from "./draggabletext"
 import { VisualCropper } from "./visualcropper"
+import { getImageRotation, PIXELS_PER_UNIT, readCustomImageSize, rotateImageClockwise, unrotateCrop } from "@/lib/utils/canvasImageGeometry"
 import { toast } from "sonner"
 import {
   Dialog,
@@ -40,7 +41,6 @@ import {
 } from "@/lib/utils/imageOptimizer"
 
 const DEFAULT_INITIAL_CANVAS_IMAGE_SIZE = 100
-const PIXELS_PER_UNIT = 10
 
 const EMPTY_IMAGES: CanvasImageItem[] = []
 const EMPTY_TEXTS: CanvasTextItem[] = []
@@ -183,16 +183,17 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
 
     const imageElement = new Image()
     imageElement.crossOrigin = "anonymous"
-    imageElement.src = cropItem.src
+    imageElement.onerror = () => toast.error("Could not open this image for cropping.")
 
     imageElement.onload = () => {
       const naturalWidth = imageElement.naturalWidth
       const naturalHeight = imageElement.naturalHeight
 
-      const x = (cropLeft / 100) * naturalWidth
-      const y = (cropTop / 100) * naturalHeight
-      const width = ((100 - cropLeft - cropRight) / 100) * naturalWidth
-      const height = ((100 - cropTop - cropBottom) / 100) * naturalHeight
+      const crop = unrotateCrop({ left: cropLeft, right: cropRight, top: cropTop, bottom: cropBottom }, getImageRotation(cropItem.rotation))
+      const x = (crop.left / 100) * naturalWidth
+      const y = (crop.top / 100) * naturalHeight
+      const width = ((100 - crop.left - crop.right) / 100) * naturalWidth
+      const height = ((100 - crop.top - crop.bottom) / 100) * naturalHeight
 
       const canvas = document.createElement("canvas")
       canvas.width = width
@@ -222,6 +223,7 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
       }
       setCropItem(null)
     }
+    imageElement.src = cropItem.src
   }
 
   // Helper to get all element IDs in the same group
@@ -253,8 +255,10 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
     }
     const rect = canvasRef.current?.getBoundingClientRect()
     if (rect) {
-      image.x = dropPosition ? dropPosition.x - rect.left - image.currentWidth / 2 : rect.width - image.currentWidth - 50
-      image.y = dropPosition ? dropPosition.y - rect.top - image.currentHeight / 2 : 50
+      const x = dropPosition ? dropPosition.x - rect.left - image.currentWidth / 2 : rect.width - image.currentWidth - 50
+      const y = dropPosition ? dropPosition.y - rect.top - image.currentHeight / 2 : 50
+      image.x = Math.max(0, x)
+      image.y = Math.max(0, y)
     }
 
     addCanvasImage(image)
@@ -262,6 +266,35 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
     if (image.isProcessing) void prepareCanvasImages(boardId, [image])
   }
 
+  const addCustomImageToCanvas = async (src: string, title: string, dropPosition?: DropPosition) => {
+    const boardId = useMoodboardStore.getState().activeMoodboardId
+    if (!boardId) throw new Error("No active moodboard.")
+    let source = src
+    if (src.startsWith("blob:")) {
+      const blob = await (await fetch(src)).blob()
+      source = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(blob)
+      })
+    }
+    const { width, height } = await readCustomImageSize(source)
+    if (useMoodboardStore.getState().activeMoodboardId !== boardId) throw new Error("The active moodboard changed.")
+    addImageToCanvas({
+      src: source,
+      title,
+      uploadedFromSubheader: true,
+      customWidth: width / PIXELS_PER_UNIT,
+      customHeight: height / PIXELS_PER_UNIT,
+    }, dropPosition)
+  }
+  const rotateImage = (id: string | number) => {
+    const item = getMoodboardState()?.canvasImages.find(image => image.id === id)
+    if (!item) return
+    setResizingImageId(null)
+    updateCanvasImage(id, rotateImageClockwise(item))
+  }
   const importWishlist = (boardId: string, products: ProjectProduct[]) => {
     const state = useMoodboardStore.getState()
     const board = state.getMoodboardState()
@@ -362,6 +395,8 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
 
   const getCanvasCommands = () => ({
     addImageToCanvas,
+    addCustomImageToCanvas,
+    rotateImage,
     handleRemoveBackground,
     importWishlist,
     startCrop,
@@ -607,6 +642,7 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
     e.preventDefault()
     // Handle OS files dropped onto the canvas
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const dropPosition = { x: e.clientX, y: e.clientY }
       const files = Array.from(e.dataTransfer.files)
       const imageFiles = files.filter((file) => file.type.startsWith("image/"))
       for (const file of imageFiles) {
@@ -622,16 +658,7 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
             hasAlpha
           )
 
-          addImageToCanvas(
-            {
-              src: compressedSrc, // Use the compressed Data URI
-              title: file.name,
-              uploadedFromSubheader: true,
-              customWidth: 30,
-              customHeight: 30,
-            },
-            { x: e.clientX, y: e.clientY }
-          )
+          await addCustomImageToCanvas(compressedSrc, file.name, dropPosition)
           toast.success(`Loaded dropped file: ${file.name}`)
         } catch (err) {
           console.error("Failed to process dropped file:", err)
@@ -965,13 +992,7 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
                 hasAlpha
               )
 
-              addImageToCanvas({
-                src: compressedSrc, // Use the compressed Data URI
-                title: "Pasted Image",
-                uploadedFromSubheader: true,
-                customWidth: 30,
-                customHeight: 30,
-              })
+              await addCustomImageToCanvas(compressedSrc, "Pasted Image")
               toast.success("Image pasted to canvas!")
             } catch (err) {
               console.error("Failed to process pasted file:", err)
@@ -988,8 +1009,9 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
             const isUrl =
               text.startsWith("http://") || text.startsWith("https://")
             if (isUrl) {
-              addImageToCanvas({ src: text, title: "Pasted Link" })
-              toast.success("Image URL pasted to canvas!")
+              void addCustomImageToCanvas(text, "Pasted Link")
+                .then(() => toast.success("Image URL pasted to canvas!"))
+                .catch(() => toast.error("The image URL could not be opened."))
             }
           })
         }
@@ -1038,6 +1060,7 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
             addToCart={addToCart}
             onResizeStop={handleResizeStop}
             onCrop={startCrop}
+            onRotate={rotateImage}
             onDuplicate={handleDuplicate}
             onResetSize={handleResetSize}
           />
@@ -1079,6 +1102,7 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
             <div className="py-2">
               <VisualCropper
                 src={cropItem.src}
+                rotation={getImageRotation(cropItem.rotation)}
                 crop={{
                   top: cropTop,
                   bottom: cropBottom,
