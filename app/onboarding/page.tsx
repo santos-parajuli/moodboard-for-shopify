@@ -42,7 +42,7 @@ import { Slider } from "@/components/ui/slider"
 import { toast } from "sonner"
 import { useRouter } from "next/navigation"
 
-import { readCustomImageSize } from "@/lib/utils/canvasImageGeometry"
+import { DEFAULT_PRODUCT_SIZE, PIXELS_PER_UNIT, readCustomImageSize } from "@/lib/utils/canvasImageGeometry"
 import useMoodboardStore from "@/lib/store/moodboardstore"
 import { VisualCropper } from "@/components/canvas/visualcropper"
 import { PillowSelector } from "@/components/pillowselector"
@@ -418,8 +418,7 @@ export default function SettingsOnboardingForm() {
     }
 
     // Insert favorite pillows in a non-overlapping grid to the right
-    const PIXELS_PER_UNIT = 10
-    const DEFAULT_SIZE = 100
+    const DEFAULT_SIZE = DEFAULT_PRODUCT_SIZE * PIXELS_PER_UNIT
     const pillowGap = 20
     const pillowsPerRow = 3
 

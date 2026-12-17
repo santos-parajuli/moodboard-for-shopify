@@ -1,5 +1,6 @@
 import type { CanvasImageItem } from "@/lib/types"
 export const PIXELS_PER_UNIT = 10
+export const DEFAULT_PRODUCT_SIZE = 20
 const MIN_IMAGE_SIDE = 20 * PIXELS_PER_UNIT
 const MAX_IMAGE_SIDE = 40 * PIXELS_PER_UNIT
 export function fitCustomImage(width: number, height: number) {

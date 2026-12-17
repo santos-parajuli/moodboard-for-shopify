@@ -15,7 +15,7 @@ import useCanvasStore from "@/lib/store/canvasStore"
 import DraggableImage from "./draggableimage"
 import DraggableText from "./draggabletext"
 import { VisualCropper } from "./visualcropper"
-import { getImageRotation, PIXELS_PER_UNIT, readCustomImageSize, rotateImageClockwise, unrotateCrop } from "@/lib/utils/canvasImageGeometry"
+import { DEFAULT_PRODUCT_SIZE, getImageRotation, PIXELS_PER_UNIT, readCustomImageSize, rotateImageClockwise, unrotateCrop } from "@/lib/utils/canvasImageGeometry"
 import { toast } from "sonner"
 import {
   Dialog,
@@ -40,7 +40,6 @@ import {
   removeWhiteBackground,
 } from "@/lib/utils/imageOptimizer"
 
-const DEFAULT_INITIAL_CANVAS_IMAGE_SIZE = 100
 
 const EMPTY_IMAGES: CanvasImageItem[] = []
 const EMPTY_TEXTS: CanvasTextItem[] = []
@@ -61,7 +60,7 @@ function createCanvasImage(item: AddImagePayload, variantTitle = ""): CanvasImag
 
   const src = source.startsWith("//") ? "https:" + source : source
   const dimensions = productDimensions(item.title || item.alt || "") ?? productDimensions(variantTitle)
-  const defaultSize = item.uploadedFromSubheader ? 30 : DEFAULT_INITIAL_CANVAS_IMAGE_SIZE / PIXELS_PER_UNIT
+  const defaultSize = item.uploadedFromSubheader ? 30 : DEFAULT_PRODUCT_SIZE
   const hasCustomSize = item.customWidth && item.customHeight
   const width = (hasCustomSize ? Number(item.customWidth) : dimensions?.width ?? defaultSize) * PIXELS_PER_UNIT
   const height = (hasCustomSize ? Number(item.customHeight) : dimensions?.height ?? defaultSize) * PIXELS_PER_UNIT
