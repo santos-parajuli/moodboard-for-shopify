@@ -27,27 +27,9 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
 }) {
   const canvasRef = useRef<CanvasRefActions>(null);
   const retryRef = useRef<(() => void) | null>(null);
-  const updateWishlistRef = useRef<(() => void) | null>(null);
-  const workspaceRef = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState("Connecting to Project Planner…");
   const [locked, setLocked] = useState(true);
   const [canRetry, setCanRetry] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
-  useEffect(() => {
-    const onFullscreenChange = () => setFullscreen(document.fullscreenElement === workspaceRef.current);
-    document.addEventListener("fullscreenchange", onFullscreenChange);
-    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
-  }, []);
-  const toggleFullscreen = async () => {
-    try {
-      if (document.fullscreenElement === workspaceRef.current) await document.exitFullscreen();
-      else if (workspaceRef.current?.requestFullscreen) await workspaceRef.current.requestFullscreen();
-      else toast.error("This browser does not support fullscreen for the embedded moodboard.");
-    } catch {
-      toast.error("Fullscreen is unavailable for this embed.");
-    }
-  };
   useEffect(() => {
     const boardId = "project:" + project;
     const controller = new AbortController();
@@ -68,7 +50,7 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
     const showError = (text: string) => {
       pending = "";
       clearTimeout(responseTimer);
-      setSyncing(false);
+      post("PROJECT_UPDATE_STATE", { busy: false });
       if (initialized) {
         toast.error(text);
         return;
@@ -133,11 +115,10 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
         quantity: counts.get(key) ?? 1,
       }));
       pending = crypto.randomUUID();
-      setSyncing(true);
+      post("PROJECT_UPDATE_STATE", { busy: true });
       post("PROJECT_SYNC", { requestId: pending, add, remove, quantities });
       wait();
     };
-    updateWishlistRef.current = updateWishlist;
     const hydrate = async (products: ProjectProduct[]) => {
       const state = useMoodboardStore.getState();
       const catalog = new Map(state.allPillowData.map(p => [p.id, p]));
@@ -180,7 +161,7 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
         clearTimeout(responseTimer);
         pending = "";
         baseline = incoming;
-        setSyncing(false);
+        post("PROJECT_UPDATE_STATE", { busy: false });
         if (snapshot.errors?.length) toast.error(snapshot.errors.join(" "));
         else toast.success("Wishlist updated.");
         return;
@@ -247,7 +228,9 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== parentOrigin || event.source !== window.parent || event.data?.project !== project) return;
       const m = event.data;
-      if (m.type === "PROJECT_SNAPSHOT" && Array.isArray(m.products)) {
+      if (m.type === "PROJECT_UPDATE_WISHLIST") {
+        updateWishlist();
+      } else if (m.type === "PROJECT_SNAPSHOT" && Array.isArray(m.products)) {
         work = work.then(() => apply(m as Snapshot)).catch(error => showError(String(error)));
       } else if (m.type === "PROJECT_ERROR") {
         showError(String(m.message || "Project Planner could not complete the request."));
@@ -281,11 +264,10 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       unsubscribe();
       retryRef.current = null;
-      updateWishlistRef.current = null;
     };
   }, [project, parentOrigin]);
   return (
-    <div ref={workspaceRef} className="relative flex h-dvh w-full flex-col overflow-hidden bg-white">
+    <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-white">
       {(message || canRetry) && (
         <div className="absolute inset-x-0 top-0 z-10 flex min-h-12 items-center justify-between gap-3 border-b bg-white px-4 py-2 text-sm" role={canRetry ? "alert" : "status"}>
           {message && <p className="text-xs text-muted-foreground">{message}</p>}
@@ -296,14 +278,7 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col" inert={locked} aria-busy={locked}>
-        <SubHeader
-          projectActions={{
-            fullscreen,
-            syncing,
-            onFullscreen: () => void toggleFullscreen(),
-            onUpdateWishlist: () => updateWishlistRef.current?.(),
-          }}
-        />
+        <SubHeader />
         <MainContent ref={canvasRef} />
       </div>
     </div>

@@ -1,0 +1,174 @@
+<section id="tl-moodboard-{{ section.id }}" class="tl-moodboard" data-customer="{{ customer.id | default: 'guest' | escape }}">
+  <div class="tl-mb-bar">
+    <a class="tl-mb-back" href="{{ routes.root_url }}pages/project-planner">← Project Planner</a>
+    <span data-mb-status role="status" aria-live="polite">Connecting to Project Planner…</span>
+    <button type="button" class="tl-mb-button" data-mb-retry hidden>Retry</button>
+    <div class="tl-mb-actions">
+      <button type="button" class="tl-mb-button" data-mb-update disabled>Update wishlist</button>
+      <button type="button" class="tl-mb-button" data-mb-fullscreen aria-pressed="false" disabled>Full screen</button>
+    </div>
+  </div>
+  <div class="tl-mb-stage" data-mb-stage aria-busy="true">
+    <iframe data-mb-frame title="Tonic Living Moodboard" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-write; clipboard-read; fullscreen" allowfullscreen tabindex="-1" inert aria-hidden="true" hidden></iframe>
+    <div class="tl-mb-loading" data-mb-loading aria-hidden="true">
+      <div class="tl-mb-loading-toolbar"></div>
+      <div class="tl-mb-loading-workspace"><div></div><div></div></div>
+    </div>
+  </div>
+  <noscript>Enable JavaScript to open your project moodboard.</noscript>
+</section>
+{% style %}
+html:has(#tl-moodboard-{{ section.id }}),body:has(#tl-moodboard-{{ section.id }}){overflow:hidden}
+#shopify-section-{{ section.id }},#tl-moodboard-{{ section.id }},#tl-moodboard-{{ section.id }} .tl-mb-stage,#tl-moodboard-{{ section.id }} iframe{border-radius:0;clip-path:none;mask:none;-webkit-mask:none}
+#tl-moodboard-{{ section.id }}{box-sizing:border-box;display:flex;flex-direction:column;width:100%;height:var(--tl-mb-height,100dvh);overflow:hidden;background:#fff;color:inherit;font:inherit}
+#tl-moodboard-{{ section.id }}:fullscreen,#tl-moodboard-{{ section.id }}[data-mb-expanded]{width:100%;height:100dvh}
+#tl-moodboard-{{ section.id }}[data-mb-expanded]{position:fixed;inset:0;z-index:2147483000}
+#tl-moodboard-{{ section.id }} .tl-mb-bar{box-sizing:border-box;display:flex;align-items:center;gap:clamp(6px,2vw,16px);flex:0 0 48px;min-height:0;padding:0 clamp(8px,3vw,24px);border-bottom:1px solid rgba(127,127,127,.2);white-space:nowrap}
+#tl-moodboard-{{ section.id }} .tl-mb-back{min-width:0;overflow:hidden;text-overflow:ellipsis;color:inherit;text-decoration:underline;text-underline-offset:3px}
+#tl-moodboard-{{ section.id }} [data-mb-status]{font-size:.86em;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#tl-moodboard-{{ section.id }} .tl-mb-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;margin-inline-start:auto}
+#tl-moodboard-{{ section.id }} .tl-mb-button{flex-shrink:0;padding:5px clamp(6px,1.2vw,12px);height:34px;border:1px solid rgba(127,127,127,.36);border-radius:4px;background:#fff;color:inherit;font:inherit;font-size:clamp(11px,1.1vw,13px);line-height:1;white-space:nowrap;cursor:pointer}
+#tl-moodboard-{{ section.id }} .tl-mb-button:hover:not(:disabled){background:#f5f4f1}
+#tl-moodboard-{{ section.id }} .tl-mb-button:disabled{opacity:.48;cursor:default}
+#tl-moodboard-{{ section.id }} [data-mb-update]{min-width:clamp(84px,11vw,116px)}
+#tl-moodboard-{{ section.id }} [data-mb-fullscreen]{min-width:clamp(68px,10vw,100px)}
+#tl-moodboard-{{ section.id }} .tl-mb-stage{position:relative;flex:1;min-height:0}
+#tl-moodboard-{{ section.id }} iframe{display:block;border:0;width:100%;height:100%;background:#fafafa}
+#tl-moodboard-{{ section.id }} .tl-mb-loading{position:absolute;inset:0;display:flex;flex-direction:column;pointer-events:none;background:#fff}
+#tl-moodboard-{{ section.id }} .tl-mb-loading-toolbar{height:44px;border-bottom:1px solid #e7e8e9}
+#tl-moodboard-{{ section.id }} .tl-mb-loading-workspace{display:grid;grid-template-columns:min(280px,24%) 1fr;gap:8px;padding:8px;flex:1;min-height:0}
+#tl-moodboard-{{ section.id }} .tl-mb-loading-workspace>div{background:#f3f4f5;border:1px solid #e7e8e9;border-radius:4px}
+#tl-moodboard-{{ section.id }} [hidden]{display:none!important}
+{% endstyle %}
+<script>
+(()=>{
+  const root=document.getElementById('tl-moodboard-{{ section.id }}');if(!root||root.dataset.initialized)return;root.dataset.initialized='true';
+  const frame=root.querySelector('[data-mb-frame]'),status=root.querySelector('[data-mb-status]'),retry=root.querySelector('[data-mb-retry]'),origin='https://tonicmoodboard.netlify.app',project=new URLSearchParams(location.search).get('project'),base=(window.Shopify?.routes?.root||'/').replace(/\/$/,'');
+  const stage=root.querySelector('[data-mb-stage]'),loading=root.querySelector('[data-mb-loading]'),updateButton=root.querySelector('[data-mb-update]'),fullscreenButton=root.querySelector('[data-mb-fullscreen]');
+  const controller=new AbortController(),signal=controller.signal,storageKey='tl-moodboard-v1:'+root.dataset.customer+':'+project,qtyKey='tl-project-planner-qty-v3:'+root.dataset.customer;
+  const updateHeight = () => {
+    const viewport = window.visualViewport;
+    const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+    const top = Math.max(0, root.getBoundingClientRect().top);
+    root.style.setProperty('--tl-mb-height', Math.max(0, Math.floor(bottom - top)) + 'px');
+  };
+  const headerObserver = new ResizeObserver(updateHeight);
+  document.querySelectorAll('header,.shopify-section-group-header-group').forEach(header => headerObserver.observe(header));
+  window.addEventListener('resize',updateHeight,{signal});
+  window.visualViewport?.addEventListener('resize',updateHeight,{signal});
+  window.visualViewport?.addEventListener('scroll',updateHeight,{signal});
+  updateHeight();
+  let sdk=null,started=false,ready=false,disposed=false,queue=Promise.resolve(),timer=0,bootTimer=0,lastSignature='',dbPromise,saveQueue=Promise.resolve(),requestVersion=0,rendered=false,updateTimer=0;
+  const string=v=>String(v??''),pid=v=>/^(?:gid:\/\/shopify\/Product\/)?(\d+)$/.exec(string(v))?.[1]||'',vid=v=>/^(?:gid:\/\/shopify\/ProductVariant\/)?(\d+)$/.exec(string(v))?.[1]||'',key=i=>JSON.stringify([pid(i.productId),vid(i.variantId)]),items=l=>Array.isArray(l?.items)?l.items:[],matches=(a,b)=>pid(a.productId)===pid(b.productId)&&(!vid(a.variantId)||!vid(b.variantId)||vid(a.variantId)===vid(b.variantId)),name=l=>l.isDefault===true||!string(l.name).trim()?'Wishlist':string(l.name).trim();
+  const say=(msg,error=false)=>{if(disposed)return;status.textContent=msg;retry.hidden=!error;};
+  const send=(type,data={})=>{if(!disposed&&frame.contentWindow)frame.contentWindow.postMessage({type,project,...data},origin);};
+  function updateState(busy){
+    clearTimeout(updateTimer);
+    updateButton.disabled=!rendered||busy;
+    updateButton.setAttribute('aria-busy',String(busy));
+    updateButton.textContent=busy?'Updating…':'Update wishlist';
+  }
+  function reveal(){
+    rendered=true;
+    loading.hidden=true;
+    stage.setAttribute('aria-busy','false');
+    frame.removeAttribute('inert');
+    frame.removeAttribute('aria-hidden');
+    frame.removeAttribute('tabindex');
+    fullscreenButton.disabled=false;
+    updateState(false);
+  }
+  function syncFullscreenLabel(){
+    const expanded=document.fullscreenElement===root||root.hasAttribute('data-mb-expanded');
+    fullscreenButton.textContent=expanded?'Exit full screen':'Full screen';
+    fullscreenButton.setAttribute('aria-pressed',String(expanded));
+  }
+  updateButton.addEventListener('click',()=>{
+    if(!rendered||updateButton.disabled)return;
+    updateState(true);
+    send('PROJECT_UPDATE_WISHLIST');
+    updateTimer=setTimeout(()=>{updateState(false);say('The moodboard did not confirm the update. Try again after reloading.');},65000);
+  },{signal});
+  fullscreenButton.addEventListener('click',async()=>{
+    if(document.fullscreenElement===root){await document.exitFullscreen();return;}
+    if(root.hasAttribute('data-mb-expanded')){root.removeAttribute('data-mb-expanded');syncFullscreenLabel();return;}
+    try{
+      if(!root.requestFullscreen)throw Error('Fullscreen API unavailable');
+      await root.requestFullscreen();
+    }catch{
+      root.setAttribute('data-mb-expanded','');
+      syncFullscreenLabel();
+    }
+  },{signal});
+  document.addEventListener('fullscreenchange',syncFullscreenLabel,{signal});
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&root.hasAttribute('data-mb-expanded')){
+      root.removeAttribute('data-mb-expanded');
+      syncFullscreenLabel();
+    }
+  },{signal});
+  const imageUrl=v=>{try{const raw=typeof v==='string'?v:v?.url||v?.src;if(!raw)return '';const u=new URL(raw,location.origin);return u.protocol==='https:'?u.href:'';}catch{return '';}};
+  const readQty=i=>{try{const q=JSON.parse(localStorage.getItem(qtyKey)||'{}')[JSON.stringify([project,pid(i.productId),vid(i.variantId)])];return Number.isSafeInteger(q)&&q>0?q:1;}catch{return 1;}};
+  const quantityKey=i=>JSON.stringify([project,pid(i.productId),vid(i.variantId)]);
+  function readQuantities(){const data=JSON.parse(localStorage.getItem(qtyKey)||'{}');return data&&typeof data==='object'&&!Array.isArray(data)?data:{};}
+  const isYardage=p=>{const label=string(p.variantTitle),sku=string(p.variantSku).split(':').pop().trim();if(/\b(swatch|sample)\b/i.test(label)||/^SWA-/i.test(sku))return false;return /^F-YAR-/i.test(sku)||/\b(fabrics?|yardage|textiles?)\b/i.test(string(p.productType)+' '+string(p.title))||/\b(yards?|yds?)\b/i.test(label);};
+  function syncCanvasQuantities(quantities,products){
+    const counts=new Map(quantities.map(item=>[key(item),item.quantity]));
+    const stored=readQuantities();
+    let changed=false;
+    for(const product of products){
+      const count=counts.get(key(product));
+      if(!count||isYardage(product))continue;
+      const id=quantityKey(product);
+      if((stored[id]??1)!==count){stored[id]=count;changed=true;}
+    }
+    if(changed)localStorage.setItem(qtyKey,JSON.stringify(stored));
+  }
+  // Store canvas layouts in the first-party Shopify browser database, not iframe cookies.
+  function database(){if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{const r=indexedDB.open('tl-project-moodboards',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('boards'))r.result.createObjectStore('boards');};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Layout storage blocked'));});return dbPromise;}
+  async function readBoard(){const db=await database();return new Promise((resolve,reject)=>{const r=db.transaction('boards','readonly').objectStore('boards').get(storageKey);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}
+  async function writeBoard(board){const db=await database();return new Promise((resolve,reject)=>{const tx=db.transaction('boards','readwrite');tx.objectStore('boards').put(board,storageKey);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}
+  const validBoard=b=>b&&b.id==='project:'+project&&Array.isArray(b.canvasImages)&&Array.isArray(b.canvasTexts)&&b.canvasImages.every(i=>i&&typeof i.src==='string'&&Number.isFinite(i.x)&&Number.isFinite(i.y)&&Number.isFinite(i.currentWidth)&&Number.isFinite(i.currentHeight))&&b.canvasTexts.every(t=>t&&typeof t.text==='string'&&Number.isFinite(t.x)&&Number.isFinite(t.y));
+  async function read(){const data=await sdk.fetch();if(!Array.isArray(data?.wishlists))throw Error('WishlistSuite returned an invalid response.');const list=data.wishlists.find(l=>string(l.id)===project);if(!list)throw Error('This project is not available in your current wishlist session. Return to Project Planner.');return {data,list};}
+  function pack(data,list){const map=new Map();Object.entries(data.productMap||{}).forEach(([k,p])=>{if(p){map.set(pid(k),p);if(pid(p.id))map.set(pid(p.id),p);}});const seen=new Set();return items(list).filter(i=>pid(i.productId)&&!seen.has(key(i))&&seen.add(key(i))).map(i=>{const p=map.get(pid(i.productId))||{},vs=Array.isArray(p.variants)?p.variants:[],v=vs.find(v=>vid(v.numericId||v.id)===vid(i.variantId)),handle=p.handle||i.productHandle||'',title=p.title||i.productTitle||'Saved product';return {productId:pid(i.productId),variantId:vid(i.variantId),title,handle,image:imageUrl(v?.image||v?.featured_image||p.featuredImage||p.featured_image||i.productImage),variantTitle:v?.title||v?.name||'',variantSku:v?.sku||'',productType:p.productType||p.product_type||p.type||'',quantity:readQty(i),url:handle?location.origin+base+'/products/'+encodeURIComponent(handle)+(vid(i.variantId)?'?variant='+vid(i.variantId):''):''};});}
+  async function snapshot(reason,requestId='',errors=[]){const {data,list}=await read(),products=pack(data,list);const signature=JSON.stringify([name(list),products]);if(reason==='external'&&signature===lastSignature)return;lastSignature=signature;let board=null;if(reason==='ready'){try{board=await readBoard();if(!validBoard(board))board=null;}catch{errors.push('Saved layout storage is unavailable.');}}send('PROJECT_SNAPSHOT',{reason,requestId,name:name(list),products,board,errors});say(errors.length?errors.join(' '):name(list)+' · '+products.length+' saved product(s)',false);}
+  function enqueue(task){queue=queue.then(async()=>{if(!disposed)await task();}).catch(error=>{say(error.message||'Unable to connect to WishlistSuite.',true);send('PROJECT_ERROR',{message:error.message||'Unable to connect to WishlistSuite.'});});return queue;}
+  function refresh(){clearTimeout(timer);timer=setTimeout(()=>{if(ready)enqueue(()=>snapshot('external'));},220);}
+  async function verifyProduct(a){const handle=string(a.handle).trim();if(!/^[a-z0-9][a-z0-9-]*$/i.test(handle))throw Error('Product handle is missing.');const r=await fetch(base+'/products/'+encodeURIComponent(handle)+'.js',{headers:{Accept:'application/json'},signal});if(!r.ok)throw Error('Product is unavailable.');const p=await r.json();if(pid(p.id)!==pid(a.productId))throw Error('Product ID does not match this store.');if(vid(a.variantId)&&!p.variants?.some(v=>vid(v.id)===vid(a.variantId)))throw Error('Variant does not belong to this product.');return p;}
+  async function addItem(a){let {data,list}=await read();if(items(list).some(i=>key(i)===key(a)))return;if(data.wishlists.some(l=>items(l).some(i=>matches(i,a))))throw Error('This product or variant is already saved in another project or at product level. Move it in Project Planner instead.');const p=await verifyProduct(a);const payload={productId:pid(a.productId),variantId:vid(a.variantId)||undefined,productHandle:p.handle,productTitle:p.title,productImage:imageUrl(p.featured_image),sourcePage:'moodboard'};if(typeof sdk.isWishlisted==='function'&&await sdk.isWishlisted(payload.productId,payload.variantId))throw Error('WishlistSuite reports this product is already saved. No toggle was performed.');await sdk.toggle(payload);({data,list}=await read());if(items(list).some(i=>key(i)===key(a)))return;const found=data.wishlists.flatMap(l=>items(l).filter(i=>key(i)===key(a)).map(i=>({l,i})));if(found.length!==1||found[0].i.id==null)throw Error('Product may have been saved to your default wishlist, but its new item could not be uniquely identified. Check Project Planner.');try{await sdk.lists.moveItem(found[0].i.id,list.id);}catch{throw Error('Product was saved but could not be moved into this project. Check your default wishlist.');}({list}=await read());if(!items(list).some(i=>key(i)===key(a)))throw Error('Could not verify the product was moved into this project.');}
+  async function removeItem(a){const {data,list}=await read(),found=items(list).filter(i=>key(i)===key(a));if(!found.length)return;if(found.length!==1)throw Error('Saved item is ambiguous.');const entry=found[0];if(typeof sdk.lists?.removeItem==='function'&&entry.id!=null){await sdk.lists.removeItem(list.id,entry.id);}else{if(data.wishlists.some(l=>items(l).some(i=>matches(i,a)&&(string(l.id)!==project||key(i)!==key(a)))))throw Error('List-specific removal is unavailable in this SDK. Your other projects were not changed.');await sdk.remove({productId:entry.productId,variantId:entry.variantId||undefined});}const after=await read();if(items(after.list).some(i=>key(i)===key(a)))throw Error('WishlistSuite did not confirm the removal.');try{const stored=readQuantities(),id=quantityKey(entry);if(Object.prototype.hasOwnProperty.call(stored,id)){delete stored[id];localStorage.setItem(qtyKey,JSON.stringify(stored));}}catch(error){console.warn('[Moodboard] Could not clear removed item quantity',error);}}
+  const validDelta=a=>a&&pid(a.productId)&&(!a.variantId||vid(a.variantId));
+  async function synchronize(m){
+    const errors=[],quantities=m.quantities??[];
+    const validQuantity=item=>validDelta(item)&&Number.isSafeInteger(item.quantity)&&item.quantity>0&&item.quantity<=9999;
+    if(!Array.isArray(m.add)||!Array.isArray(m.remove)||m.add.length+m.remove.length>250||![...m.add,...m.remove].every(validDelta)||!Array.isArray(quantities)||quantities.length>250||!quantities.every(validQuantity)){
+      await snapshot('sync',m.requestId,['Invalid or excessive wishlist changes.']);return;
+    }
+    for(const [mutate,changes] of [[addItem,m.add],[removeItem,m.remove]]){
+      for(const item of new Map(changes.map(change=>[key(change),change])).values()){
+        try{await mutate(item);}catch(error){errors.push(error.message||'A wishlist change failed.');}
+      }
+    }
+    if(quantities.length){
+      try{const {data,list}=await read();syncCanvasQuantities(quantities,pack(data,list));}
+      catch{errors.push('Wishlist quantities could not be updated in this browser.');}
+    }
+    await snapshot('sync',m.requestId,[...new Set(errors)]);
+  }
+  window.addEventListener('message',e=>{if(e.origin!==origin||e.source!==frame.contentWindow||!started||disposed)return;const m=e.data;if(!m||m.project!==project||typeof m.type!=='string')return;if(m.type==='PROJECT_READY'){ready=true;clearTimeout(bootTimer);bootTimer=setTimeout(()=>say('Moodboard is taking longer than expected. You can retry.',true),65000);enqueue(()=>snapshot('ready'));return;}if(!ready)return;
+    if(m.type==='PROJECT_RENDERED'){clearTimeout(bootTimer);reveal();return;}
+    if(m.type==='PROJECT_RENDER_ERROR'){clearTimeout(bootTimer);loading.hidden=true;stage.setAttribute('aria-busy','false');frame.removeAttribute('inert');frame.removeAttribute('aria-hidden');frame.removeAttribute('tabindex');say(string(m.message)||'Moodboard could not load.',true);return;}
+    if(m.type==='PROJECT_UPDATE_STATE'&&typeof m.busy==='boolean'){updateState(m.busy);if(m.busy)updateTimer=setTimeout(()=>updateState(false),65000);return;}
+    if(m.type==='PROJECT_SYNC'&&typeof m.requestId==='string')enqueue(()=>synchronize(m));else if(m.type==='PROJECT_SAVE'&&validBoard(m.board)){const v=++requestVersion;saveQueue=saveQueue.catch(()=>{}).then(async()=>{if(v!==requestVersion||disposed)return;await writeBoard(m.board);send('PROJECT_SAVED');}).catch(()=>{say('Layout could not be saved in this browser.',true);send('PROJECT_SAVE_ERROR',{message:'Layout could not be saved in this browser.'});});}}, {signal});
+  async function start(){if(started||disposed||!sdk)return;await read();started=true;const url=new URL('/moodboard',origin);url.searchParams.set('project',project);url.searchParams.set('parent_origin',location.origin);frame.src=url.href;frame.hidden=false;clearTimeout(bootTimer);bootTimer=setTimeout(()=>{if(!ready)say('Moodboard did not connect. Verify the Netlify deployment and retry.',true);},20000);say('Loading Moodboard…');}
+  function connect(wls){if(disposed||sdk||typeof wls?.fetch!=='function')return;sdk=wls;clearTimeout(bootTimer);if(typeof sdk.on==='function')['change','list-created','item-moved','list-deleted','save-for-later'].forEach(ev=>sdk.on(ev,()=>{if(!disposed)refresh();}));enqueue(start);}
+  retry.addEventListener('click',()=>{if(!sdk){if(window.WishlistSuite?.fetch)connect(window.WishlistSuite);else say('Waiting for WishlistSuite. Check that the app embed is enabled.',true);return;}if(!started)enqueue(start);else if(!ready||!rendered)location.reload();else enqueue(()=>snapshot('external'));},{signal});
+  window.addEventListener('focus',refresh,{signal});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh();},{signal});window.addEventListener('storage',e=>{if(e.key==='wishlistVariantIds'||e.key===qtyKey||e.key===null)refresh();},{signal});
+  document.addEventListener('shopify:section:unload',e=>{if(e.target.contains(root)){disposed=true;controller.abort();headerObserver.disconnect();clearTimeout(timer);clearTimeout(bootTimer);clearTimeout(updateTimer);}},{signal});
+  if(!project||project.length>128||!/^[-a-zA-Z0-9_]+$/.test(project)){say('No valid project selected. Open a project from Project Planner.');return;}
+  window.WishlistCallbacks=window.WishlistCallbacks||[];window.WishlistCallbacks.push(connect);if(window.WishlistSuite?.fetch)connect(window.WishlistSuite);else bootTimer=setTimeout(()=>{if(!sdk)say('WishlistSuite did not initialize. Check the app embed.',true);},15000);
+})();
+</script>
+{% schema %}
+{"name":"Project Moodboard host","settings":[],"presets":[{"name":"Project Moodboard host"}],"enabled_on":{"templates":["page"]}}
+{% endschema %}
