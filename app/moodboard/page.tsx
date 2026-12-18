@@ -8,18 +8,26 @@ import { useRef, useEffect, useState, useSyncExternalStore, Suspense } from "rea
 import { useSearchParams } from "next/navigation";
 import type { CanvasRefActions, Moodboard, PillowItem } from "@/lib/types";
 import { fetchShopifyProductsById } from "@/lib/shopify/client";
-import { resolveProjectParentOrigin, canvasIdentity, canvasMembership, projectKey, projectCategory, type ProjectProduct } from "@/lib/project-bridge";
+import { resolveProjectParentOrigin, canvasIdentity, projectKey, projectCategory, type ProjectProduct } from "@/lib/project-bridge";
 import useMoodboardStore from "@/lib/store/moodboardstore";
+type WishlistProduct = ProjectProduct & { variantSku?: string };
 type Snapshot = {
   type: "PROJECT_SNAPSHOT";
   project: string;
   reason: "ready" | "external" | "sync";
   requestId?: string;
   name: string;
-  products: ProjectProduct[];
+  products: WishlistProduct[];
   board?: Moodboard | null;
   errors?: string[];
 };
+function syncsCanvasQuantity(product: WishlistProduct) {
+  const label = product.variantTitle ?? "";
+  const sku = (product.variantSku ?? "").split(":").pop()?.trim() ?? "";
+  if (/\b(swatch|sample)\b/i.test(label) || /^SWA-/i.test(sku)) return true;
+  // The Shopify host keeps planned yardage independent of the number of canvas copies.
+  return !(/^F-YAR-/i.test(sku) || /\b(fabrics?|yardage|textiles?)\b/i.test(product.productType + " " + product.title) || /\b(yards?|yds?)\b/i.test(label));
+}
 function ProjectContent({ project, parentOrigin, onUseStandalone }: {
   project: string;
   parentOrigin: string;
@@ -36,7 +44,8 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
     let initialized = false;
     let applying = false;
     let pending = "";
-    let baseline = new Map<string, ProjectProduct>();
+    let baseline = new Map<string, WishlistProduct>();
+    let lastUpdateState = "";
     let work = Promise.resolve();
     let responseTimer: ReturnType<typeof setTimeout> | undefined;
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -47,10 +56,40 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
       if (!controller.signal.aborted) window.parent.postMessage({ type, project, ...data }, parentOrigin);
     };
     const board = () => useMoodboardStore.getState().moodboards.find(b => b.id === boardId);
+    const wishlistChanges = () => {
+      const items = new Map<string, { productId: string; variantId: string; handle?: string; quantity: number }>();
+      for (const image of board()?.canvasImages ?? []) {
+        const identity = canvasIdentity(image);
+        if (!identity) continue;
+        const key = projectKey(identity.productId, identity.variantId);
+        const existing = items.get(key);
+        if (existing) existing.quantity++;
+        else items.set(key, { ...identity, quantity: 1 });
+      }
+      const add = [];
+      const quantities = [];
+      for (const [key, { quantity, ...item }] of items) {
+        const saved = baseline.get(key);
+        if (!saved) add.push(item);
+        if (!saved || (syncsCanvasQuantity(saved) && quantity !== saved.quantity)) {
+          quantities.push({ productId: item.productId, variantId: item.variantId, quantity });
+        }
+      }
+      const remove = [...baseline].filter(([key]) => !items.has(key)).map(([, item]) => ({ productId: item.productId, variantId: item.variantId }));
+      return { add, remove, quantities, dirty: Boolean(add.length || remove.length || quantities.length) };
+    };
+    const reportUpdateState = (force = false) => {
+      const busy = Boolean(pending);
+      const dirty = initialized && wishlistChanges().dirty;
+      const signature = String(busy) + ":" + String(dirty);
+      if (!force && signature === lastUpdateState) return;
+      lastUpdateState = signature;
+      post("PROJECT_UPDATE_STATE", { busy, dirty });
+    };
     const showError = (text: string) => {
       pending = "";
       clearTimeout(responseTimer);
-      post("PROJECT_UPDATE_STATE", { busy: false });
+      reportUpdateState();
       if (initialized) {
         toast.error(text);
         return;
@@ -96,26 +135,14 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
     };
     const updateWishlist = () => {
       if (!initialized || applying || pending || controller.signal.aborted) return;
-      const b = board();
-      if (!b) return;
-      save();
-      const membership = canvasMembership(b.canvasImages);
-      const add = [...membership].filter(([key]) => !baseline.has(key)).map(([, item]) => item);
-      const remove = [...baseline].filter(([key]) => !membership.has(key)).map(([, item]) => ({ productId: item.productId, variantId: item.variantId }));
-      const counts = new Map<string, number>();
-      for (const image of b.canvasImages) {
-        const identity = canvasIdentity(image);
-        if (!identity) continue;
-        const key = projectKey(identity.productId, identity.variantId);
-        counts.set(key, (counts.get(key) ?? 0) + 1);
+      const { dirty, add, remove, quantities } = wishlistChanges();
+      if (!dirty) {
+        reportUpdateState(true);
+        return;
       }
-      const quantities = [...membership].map(([key, item]) => ({
-        productId: item.productId,
-        variantId: item.variantId,
-        quantity: counts.get(key) ?? 1,
-      }));
+      save();
       pending = crypto.randomUUID();
-      post("PROJECT_UPDATE_STATE", { busy: true });
+      reportUpdateState();
       post("PROJECT_SYNC", { requestId: pending, add, remove, quantities });
       wait();
     };
@@ -161,7 +188,7 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
         clearTimeout(responseTimer);
         pending = "";
         baseline = incoming;
-        post("PROJECT_UPDATE_STATE", { busy: false });
+        reportUpdateState();
         if (snapshot.errors?.length) toast.error(snapshot.errors.join(" "));
         else toast.success("Wishlist updated.");
         return;
@@ -187,6 +214,7 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
           }
         }
         baseline = incoming;
+        reportUpdateState();
         return;
       }
       if (snapshot.reason !== "ready") return;
@@ -227,6 +255,7 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
         }
         baseline = incoming;
         initialized = true;
+        reportUpdateState();
         if (snapshot.errors?.length) toast.error(snapshot.errors.join(" "));
         setMessage("");
         setLocked(false);
@@ -249,7 +278,7 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
       if (event.origin !== parentOrigin || event.source !== window.parent || event.data?.project !== project) return;
       const m = event.data;
       if (m.type === "PROJECT_UPDATE_WISHLIST") {
-        updateWishlist();
+        work = work.then(updateWishlist).catch(error => showError(String(error)));
       } else if (m.type === "PROJECT_SNAPSHOT" && Array.isArray(m.products)) {
         work = work.then(() => apply(m as Snapshot)).catch(error => showError(String(error)));
       } else if (m.type === "PROJECT_ERROR") {
@@ -264,6 +293,7 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
       const current = state.moodboards.find(b => b.id === boardId);
       const before = previous.moodboards.find(b => b.id === boardId);
       if (!current || (current === before && state.favoritePillows === previous.favoritePillows)) return;
+      if (current.canvasImages !== before?.canvasImages) reportUpdateState();
       clearTimeout(saveTimer);
       saveTimer = setTimeout(save, 120);
     });
