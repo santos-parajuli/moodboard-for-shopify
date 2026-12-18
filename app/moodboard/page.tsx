@@ -166,15 +166,35 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
         else toast.success("Wishlist updated.");
         return;
       }
-      if (snapshot.reason === "external" || initialized) {
-        if (initialized && !pending) baseline = incoming;
+      if (initialized) {
+        if (snapshot.reason !== "external" || pending) return;
+        // Only import new wishlist activity while the current canvas is being edited.
+        const additions = [...incoming].filter(([key, product]) =>
+          product.quantity > (baseline.get(key)?.quantity ?? 0),
+        ).map(([, product]) => product);
+        if (additions.length) {
+          applying = true;
+          try {
+            const { prepared, gallery } = await hydrate(additions);
+            if (controller.signal.aborted) return;
+            if (!canvasRef.current?.importWishlist(boardId, prepared)) {
+              throw new Error("The canvas could not import new wishlist products.");
+            }
+            useMoodboardStore.getState().mergeCatalogProducts(gallery);
+          } finally {
+            applying = false;
+            save();
+          }
+        }
+        baseline = incoming;
         return;
       }
+      if (snapshot.reason !== "ready") return;
       applying = true;
       clearTimeout(responseTimer);
       setCanRetry(false);
       try {
-        const { prepared, gallery } = await hydrate(snapshot.products);
+        const { prepared, gallery } = await hydrate([...incoming.values()]);
         if (controller.signal.aborted) return;
         const state = useMoodboardStore.getState();
         const saved = snapshot.board?.id === boardId ? snapshot.board : null;
@@ -202,7 +222,7 @@ function ProjectContent({ project, parentOrigin, onUseStandalone }: {
         const favorites = saved ? restored.selectedGalleryItems : gallery.map(product => product.id);
         state.setFavoritePillows(favorites);
         state.setMoodboardState({ selectedGalleryItems: favorites });
-        if (!saved && !canvasRef.current?.importWishlist(boardId, prepared)) {
+        if (!canvasRef.current?.importWishlist(boardId, prepared)) {
           throw new Error("The canvas could not import all saved products. Retry.");
         }
         baseline = incoming;

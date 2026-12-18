@@ -299,27 +299,33 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
     const board = state.getMoodboardState()
     const element = canvasRef.current
     if (board?.id !== boardId || !element) return false
-    const wanted = new Set(products.map(p => projectKey(p.productId, p.variantId)))
-    const retained = board.canvasImages.filter(image => {
+    const counts = new Map<string, number>()
+    for (const image of board.canvasImages) {
       const identity = canvasIdentity(image)
-      return !identity || wanted.has(projectKey(identity.productId, identity.variantId))
+      if (!identity) continue
+      const key = projectKey(identity.productId, identity.variantId)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    const missing = products.flatMap(product => {
+      const key = projectKey(product.productId, product.variantId)
+      const quantity = Number.isSafeInteger(product.quantity) && product.quantity > 0 ? Math.min(product.quantity, 9999) : 1
+      const existing = counts.get(key) ?? 0
+      if (existing >= quantity) return []
+      counts.set(key, quantity)
+      return Array.from({ length: quantity - existing }, () => product)
     })
-    const existing = new Set(retained.flatMap(image => {
-      const identity = canvasIdentity(image)
-      return identity ? [projectKey(identity.productId, identity.variantId)] : []
-    }))
-    const missing = products.filter(p => !existing.has(projectKey(p.productId, p.variantId)))
+    if (!missing.length) return true
     const images: CanvasImageItem[] = []
     const gap = 12
     const viewport = element.parentElement ?? element
     const width = Math.max(120, viewport.clientWidth - 4)
     const height = Math.max(120, viewport.clientHeight - 4)
-    const initial = retained.length === 0 && board.canvasTexts.length === 0
+    const initial = board.canvasImages.length === 0 && board.canvasTexts.length === 0
     let rowX = gap
     let rowY = gap
     let rowHeight = 0
     const occupied = [
-      ...retained.map(i => ({ x: i.x, y: i.y, w: i.currentWidth, h: i.currentHeight })),
+      ...board.canvasImages.map(i => ({ x: i.x, y: i.y, w: i.currentWidth, h: i.currentHeight })),
       ...board.canvasTexts.map(t => ({ x: t.x, y: t.y, w: Math.max(40, t.text.length * t.fontSize * .65), h: t.fontSize * 1.5 })),
     ]
     const free = (x: number, y: number, w: number, h: number) => !occupied.some(o =>
@@ -362,15 +368,7 @@ const Canvas = forwardRef<CanvasRefActions>((_props, ref) => {
       occupied.push({ x: image.x, y: image.y, w: image.currentWidth, h: image.currentHeight })
       images.push(image)
     }
-    const byKey = new Map(products.map(p => [projectKey(p.productId, p.variantId), p]))
-    const next = retained.map(image => {
-      const identity = canvasIdentity(image)
-      const product = identity && byKey.get(projectKey(identity.productId, identity.variantId))
-      return product && (image.projectQuantity !== product.quantity || image.pillowUrl !== product.url) ? { ...image, projectQuantity: product.quantity, pillowUrl: product.url || image.pillowUrl } : image
-    })
-    if (images.length || next.length !== board.canvasImages.length || next.some((i, index) => i !== board.canvasImages[index])) {
-      state.setMoodboardState({ canvasImages: [...next, ...images] })
-    }
+    state.setMoodboardState({ canvasImages: [...board.canvasImages, ...images] })
     void prepareCanvasImages(boardId, images.filter(i => i.isProcessing))
     return true
   }
